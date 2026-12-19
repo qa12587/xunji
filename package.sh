@@ -17,17 +17,27 @@ OUT_DIR="${OUT_DIR:-/storage/emulated/0/Download}"
 VERSION=1.0
 STAMP="$(date +%Y%m%d-%H%M%S)"
 
+# 产物名按「工作目录名」区分：
+#   /workspace/xunji   → xunji-1.0-release.apk      （主目录，保持原样）
+#   /workspace/xunji-b → xunji-b-1.0-release.apk    （副本，名字带后缀）
+# 这样两个会话（两个工作目录）同时打包也不会互相覆盖同一个文件。
+SUFFIX=""
+case "$(basename "$ROOT")" in
+    xunji) ;;
+    *) SUFFIX="-$(basename "$ROOT")" ;;
+esac
+
 VARiant="${1:-release}"
 case "$VARiant" in
     debug)
         TASK=":app:assembleDebug"
         APK_PATH="$ROOT/app/build/outputs/apk/debug/app-debug.apk"
-        APK_NAME="xunji-$VERSION-debug.apk"
+        APK_NAME="xunji$SUFFIX-$VERSION-debug.apk"
         ;;
     *)
         TASK=":app:assembleRelease"
         APK_PATH="$ROOT/app/build/outputs/apk/release/app-release.apk"
-        APK_NAME="xunji-$VERSION-release.apk"
+        APK_NAME="xunji$SUFFIX-$VERSION-release.apk"
         ;;
 esac
 
@@ -75,9 +85,10 @@ PY
 echo "==> [3/3] 复制到 $OUT_DIR"
 mkdir -p "$OUT_DIR"
 cp -f "$APK_PATH" "$OUT_DIR/$APK_NAME"
-# 固定文件名并先清掉旧的源码包：每次打包都覆盖上一个版本
-rm -f "$OUT_DIR"/xunji-src-*.zip 2>/dev/null || true
-cp -f "$SRC_ZIP" "$OUT_DIR/xunji-src-$VERSION.zip"
+# 固定文件名覆盖上一个版本；**只清自己那一种**，别把另一份工作目录的源码包删了
+SRC_NAME="xunji$SUFFIX-src-$VERSION.zip"
+rm -f "$OUT_DIR/$SRC_NAME" 2>/dev/null || true
+cp -f "$SRC_ZIP" "$OUT_DIR/$SRC_NAME"
 
 ls -la "$OUT_DIR" | grep -i xunji || true
 echo "==> 完成："
