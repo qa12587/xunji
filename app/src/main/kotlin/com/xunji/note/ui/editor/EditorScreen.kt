@@ -638,8 +638,17 @@ fun EditorScreen(
 
     // —— 底栏按钮：显示 / 隐藏 + 排序（入口在「更多 → 笔记操作 → 底栏按钮」） ——
     // 「在底栏上」= 在 editorBarChosen 里；开关就是把它加进 / 移出底栏那排。
+    // 两个例外说清楚，别让开关看着像坏了：
+    //   · 分组（插入 / 导出）是固定的，关不掉（里面的操作点开菜单就能用）；
+    //   · 底栏一排最多 EDITOR_BAR_MAX 个，满了要先关掉一个。
     val toggleEditorBarItem: (String) -> Unit = { id ->
-        repo.updateSettings { s -> editorBarToggle(s, id, id !in editorBarChosen(s)) }
+        when {
+            id in editorGroupIds -> showSnackbar("「${groupLabel(id)}」是固定分组，点开它就弹出里面的操作")
+            id !in editorBarChosen(settings) &&
+                editorBarVisibleIds(settings).size >= EDITOR_BAR_MAX ->
+                showSnackbar("底栏一排最多 $EDITOR_BAR_MAX 个，先关掉一个再打开")
+            else -> repo.updateSettings { s -> editorBarToggle(s, id, id !in editorBarChosen(s)) }
+        }
     }
     val moveEditorBarItem: (String, Int) -> Unit = { id, delta ->
         repo.updateSettings { s -> editorBarMove(s, id, delta) }
@@ -2152,10 +2161,11 @@ fun EditorScreen(
                         editorGroupIds.filter { it !in editorBarChosen(settings) },
                     onToggle = toggleEditorBarItem,
                     onMove = moveEditorBarItem,
-                    // 明确写出上限与互斥规则，免得用户以为关掉就没了
+                    // 明确写出上限与分组规则，免得用户以为关掉就没了
                     hint = "按住上下拖动排序；一排最多显示 $EDITOR_BAR_MAX 个。" +
-                        "「插入」「导出」是两颗分组按钮，点开是小菜单；" +
-                        "关掉它们，里面的操作会回到「笔记操作」里",
+                        "「插入」（图片 / 拍照 / 录音 / 表格）和「导出」（PDF / HTML / 复制笔记）" +
+                        "是两颗固定分组，点开就在按钮上方弹出里面的操作 —— " +
+                        "组里的操作不会在这里单独列出来",
                 )
                 Spacer(Modifier.height(40.dp))
             }
@@ -2620,35 +2630,59 @@ internal fun noteMenuFullOrder(settings: AppSettings): List<String> =
         editorActionIds.filter { it !in settings.noteMenuOrder }
 
 /** 底栏上「选中」的操作（老设置里只存了三颗，其余由这里补；被隐藏的不算）。 */
+/**
+ * 能在底栏上**单独占一个位置**的 id。
+ *
+ * 分组里的项（图片 / 拍照 / 录音 / 表格 / PDF / HTML / 复制笔记）**不算** ——
+ * 它们的入口是那颗分组按钮的小菜单，绝不在底栏或列表里单独出现
+ * （用户明确要求：「合一起」）。
+ */
+private fun expressibleOnBar(id: String) =
+    id in editorGroupIds || (id in editorActionIds && groupOf(id) == null)
+
+/**
+ * 底栏上「选中」的操作（= 底栏上真正会出现的那些）。
+ *
+ * 两条硬规则：
+ *  1. **分组永远在底栏上**（插入 / 导出）——它们是结构性的，点开就是小菜单；
+ *     不接受隐藏，历史脏数据（被误关掉的分组）在这里顺手清掉；
+ *  2. **上限**：分组先占位置，剩下的名额按用户顺序取，多的自动算「没开」。
+ *     这样列表里的开关状态和底栏实际长相永远一致（不会再出现「开关开了却没上底栏」）。
+ */
 internal fun editorBarChosen(settings: AppSettings): List<String> {
-    val raw = (settings.editorBarOrder.filter { it in editorActionIds || it in editorGroupIds } +
-        editorBarDefaultIds.filter { it !in settings.editorBarOrder })
-        .distinct()
-        .filterNot { it in settings.editorBarHidden }
-    // 分组开着时，组里的项不单独占位置（它们在那个小菜单里）
-    val groupsOn = raw.filter { it in editorGroupIds }
-    return raw.filterNot { id -> id !in editorGroupIds && groupOf(id) in groupsOn }
+    val onList = (
+        settings.editorBarOrder.filter { expressibleOnBar(it) } +
+            editorBarDefaultIds.filter { expressibleOnBar(it) && it !in settings.editorBarOrder }
+        ).distinct()
+    // 分组不受隐藏影响；其余按 hidden 过滤
+    val afterHidden = onList.filterNot { it !in editorGroupIds && it in settings.editorBarHidden }
+    val groups = afterHidden.filter { it in editorGroupIds }
+    val others = afterHidden.filter { it !in editorGroupIds }
+        .take((EDITOR_BAR_MAX - groups.size).coerceAtLeast(0))
+    return afterHidden.filter { it in groups || it in others }
 }
 
 /**
  * 底栏**实际显示**的那排（也就是「在底栏上」的最终答案，面板的互斥 filter 用它）。
  *
- * 全部被关掉时回落到默认那几颗 —— 和划词浮层「全藏起来回落默认那排」同一口径，
- * 不然底栏会变成一条空胶囊，看着像坏了。
+ * 没选任何额外的非分组项时，就只剩两个分组 —— 不会变成空胶囊。
  */
 internal fun editorBarVisibleIds(settings: AppSettings): List<String> {
-    fun usable(id: String) = id != "history" || settings.revisionEnabled
-    return editorBarChosen(settings)
-        .filter { usable(it) }
-        .take(EDITOR_BAR_MAX)
-        .ifEmpty { editorBarDefaultIds.filter { usable(it) }.take(EDITOR_BAR_MAX) }
+    val usable = { id: String -> id != "history" || settings.revisionEnabled }
+    val chosen = editorBarChosen(settings)
+    // 版本历史关掉时不参与；这时把空出来的名额留给后面一个（顺序不变）
+    if (chosen.all(usable)) return chosen
+    val picked = chosen.filter(usable)
+    val rest = chosen.filterNot(usable)
+    val donors = editorBarDefaultIds.filter { it !in chosen && usable(it) }
+    return (picked + donors.take(rest.size)).distinct()
 }
 
 /**
  * 底栏上「占用了位置」的全部 id：一级按钮 + **分组里那些项**。
  *
- * 「笔记操作」面板靠它做互斥 —— 放进「插入」「导出」的操作也算已经在底栏上了，
- * 面板里不该再出现一遍（它们在那颗分组按钮的小菜单里）。
+ * 「笔记操作」面板与「笔记操作项」列表靠它做互斥 —— 放进「插入」「导出」的操作
+ * 也算已经在底栏上了（在那颗分组按钮的小菜单里）。
  */
 internal fun editorBarItemsOnBar(settings: AppSettings): List<String> =
     editorBarVisibleIds(settings).flatMap { id ->
@@ -2656,34 +2690,26 @@ internal fun editorBarItemsOnBar(settings: AppSettings): List<String> =
     }
 
 /**
- * 「底栏按钮」管理列表的顺序：选中的在前，其余候选补在后面，方便拖进来。
+ * 「底栏按钮」列表的顺序：在底栏上的在前，其余候选补在后面。
  *
- * 候选 = 不在（已开启的）分组里的项 + 两个分组自己 —— 分组开着时组里的项不单独列出，
- * 想把某一项单独放上底栏，先把那个分组关掉。
+ * 候选 = **不分组里的操作** + 两个分组自己 —— 分组里的项一律不单独列出。
  */
 internal fun editorBarManageOrder(settings: AppSettings): List<String> {
     val chosen = editorBarChosen(settings)
-    val candidates = editorActionIds.filter { groupOf(it) == null || groupOf(it) !in chosen } +
-        editorGroupIds
+    val candidates = editorActionIds.filter { groupOf(it) == null } + editorGroupIds
     return chosen.filter { it in candidates } + candidates.filter { it !in chosen }
 }
 
-/** 打开 / 关掉某个操作（或分组）在底栏上的显示。 */
+/** 打开 / 关掉某个操作在底栏上的显示（分组不接受关闭，见 [editorBarChosen]）。 */
 internal fun editorBarToggle(settings: AppSettings, id: String, on: Boolean): AppSettings {
     val order = settings.editorBarOrder
-        .filter { it in editorActionIds || it in editorGroupIds }
+        .filter { expressibleOnBar(it) }
         .toMutableList()
-    val hidden = settings.editorBarHidden.toMutableList()
+    // 分组永不进 hidden（顺手把历史脏数据清掉）
+    val hidden = settings.editorBarHidden.filterNot { it in editorGroupIds }.toMutableList()
     if (on) {
         if (id !in order) order.add(id)
         hidden.remove(id)
-        // 开分组 → 组里的项从底栏撤下（它们的入口是那顆分组按钮的小菜单）；
-        // 开组里的项 → 顺手把分组关掉（同一个操作不摆两处）
-        if (id in editorGroupIds) {
-            order.removeAll(groupChildren(id))
-        } else {
-            groupOf(id)?.let { g -> order.remove(g); if (g !in hidden) hidden.add(g) }
-        }
     } else {
         order.remove(id)
         if (id !in hidden) hidden.add(id)
@@ -2701,7 +2727,8 @@ internal fun editorBarMove(settings: AppSettings, id: String, delta: Int): AppSe
         list[index] = list[target]
         list[target] = id
     }
-    return settings.copy(editorBarOrder = list)
+    // 只把底栏那排写回，其余（没开 / 分组里的项）保持原样别丢
+    return settings.copy(editorBarOrder = list + settings.editorBarOrder.filter { it !in list })
 }
 
 /** 打开 / 关掉某个操作在「笔记操作」面板里的显示。 */
