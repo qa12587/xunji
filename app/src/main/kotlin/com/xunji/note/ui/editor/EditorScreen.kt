@@ -119,6 +119,7 @@ import com.xunji.note.ui.components.XunjiDatePickerDialog
 import com.xunji.note.ui.components.XunjiTimePickerDialog
 import com.xunji.note.ui.components.SettingsCard
 import com.xunji.note.ui.components.EmptyHint
+import com.xunji.note.ui.components.XunjiHandwriteIcon
 import com.xunji.note.ui.components.XunjiTopBarBandHost
 import com.xunji.note.ui.components.rememberBlurProgress
 import com.xunji.note.ui.components.ToggleOrderItem
@@ -729,7 +730,7 @@ fun EditorScreen(
         "star" -> (if (note.starred) MiuixIcons.Symbol.Unstar else MiuixIcons.Symbol.Starred)
             .toImageVector()
         "table" -> MiuixIcons.Symbol.ListView.toImageVector()
-        "draw" -> MiuixIcons.Symbol.EditSubtitle.toImageVector()
+        "draw" -> XunjiHandwriteIcon
         "record" -> MiuixIcons.Symbol.Mic.toImageVector()
         "camera" -> MiuixIcons.Symbol.Photos.toImageVector()
         "find" -> MiuixIcons.Symbol.Search.toImageVector()
