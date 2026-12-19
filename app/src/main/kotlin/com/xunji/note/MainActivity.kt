@@ -43,6 +43,17 @@ class MainActivity : FragmentActivity() {
      * （它才拿得到导航与仓库）。
      */
     private fun handleIntake(intent: Intent?) {
+        // 诊断：把收到的 Intent 三要素记下来。
+        // 为什么值得记：用户反馈「用别的软件打开 PDF，寻记没反应」时，
+        // 光看结果分不清是「系统的打开方式里压根没有寻记（过滤器没匹配上）」
+        // 还是「寻记收到了但导入失败」。有了这条日志，下次报告里一眼就能分辨。
+        runCatching {
+            AppLog.debug(
+                "打开",
+                "收到 Intent：action=${intent?.action ?: "无"}｜type=${intent?.type ?: "无"}" +
+                    "｜data=${intent?.data?.scheme ?: "无"}｜stream=${intent?.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM) != null}",
+            )
+        }
         // 桌面小组件点进来：不管 action 是什么，先看有没有「要打开的笔记」
         intent?.getStringExtra(PendingIntake.EXTRA_OPEN_NOTE)?.takeIf { it.isNotBlank() }?.let { noteId ->
             PendingIntake.offerOpenNote(noteId)

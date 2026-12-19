@@ -5,6 +5,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import java.io.File
 
+import com.xunji.note.data.AppLog
+
 /**
  * 导入进来的 PDF 存哪儿 —— 应用私有目录 `files/pdf/`。
  *
@@ -94,6 +96,20 @@ object PdfStore {
 
     fun delete(context: Context, name: String): Boolean =
         runCatching { file(context, name).delete() }.getOrDefault(false)
+
+    /**
+     * 一键清空：把导入的 PDF **全部**删掉，返回删掉的个数。
+     *
+     * 只删应用里这些副本，用户原来的文件（在文件管理器/下载里那份）不受影响 ——
+     * 所以确认弹窗里要写清楚这一点，免得用户以为「把原文件也删了」。
+     */
+    fun clearAll(context: Context): Int {
+        val files = list(context)
+        var n = 0
+        files.forEach { f -> if (runCatching { f.delete() }.getOrDefault(false)) n++ }
+        AppLog.info("PDF", "一键清空：删除 $n 个导入的 PDF")
+        return n
+    }
 
     /** 人类可读的大小（列表里显示用）。 */
     fun sizeText(bytes: Long): String = when {

@@ -83,7 +83,12 @@ fun PdfListScreen(nav: Navigator, showSnackbar: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var files by remember { mutableStateOf(PdfStore.list(context)) }
+    // 进页面时记一条：排查「用别的软件打开 PDF 没反应」时，
+    // 这条能立刻回答「到底导进来没有」。
+    LaunchedEffect(Unit) { AppLog.debug("PDF", "PDF 列表：${files.size} 个") }
     var pendingDelete by remember { mutableStateOf<String?>(null) }
+    /** 一键清空的确认框 */
+    var confirmClear by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val blurProgress = rememberBlurProgress(listState)
 
@@ -119,6 +124,20 @@ fun PdfListScreen(nav: Navigator, showSnackbar: (String) -> Unit) {
                         }
                     },
                     actions = {
+                        // 一键清空（删除类操作按规矩放**左**，在「导入」之前）
+                        // 列表为空时不摆它，免得点了个没意义的按钮
+                        if (files.isNotEmpty()) {
+                            IconButton(
+                                onClick = { confirmClear = true },
+                                backgroundColor = MiuixTheme.colorScheme.surfaceContainer,
+                            ) {
+                                Icon(
+                                    MiuixIcons.Symbol.Delete.toImageVector(),
+                                    contentDescription = "清空全部",
+                                    tint = MiuixTheme.colorScheme.error,
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = { picker.launch(arrayOf("application/pdf")) },
                             backgroundColor = MiuixTheme.colorScheme.surfaceContainer,
@@ -173,6 +192,27 @@ fun PdfListScreen(nav: Navigator, showSnackbar: (String) -> Unit) {
                     }
                 }
             }
+        }
+    }
+
+    if (confirmClear) {
+        XunjiDialog(
+            show = true,
+            title = "清空全部 PDF？",
+            summary = "会删掉已导入的 ${files.size} 个 PDF（只删应用里这些副本，" +
+                "你原来的文件在文件管理器/下载里不受影响）。",
+            onDismissRequest = { confirmClear = false },
+        ) {
+            ConfirmButtons(
+                confirmText = "清空",
+                onConfirm = {
+                    val n = PdfStore.clearAll(context)
+                    files = PdfStore.list(context)
+                    confirmClear = false
+                    showSnackbar("已清空 $n 个 PDF")
+                },
+                onCancel = { confirmClear = false },
+            )
         }
     }
 
