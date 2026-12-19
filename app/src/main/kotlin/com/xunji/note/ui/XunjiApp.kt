@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.xunji.note.data.AppGraph
 import com.xunji.note.data.AppLog
+import com.xunji.note.util.PdfStore
 import com.xunji.note.ui.material.GlassSafety
 import com.xunji.note.util.AutoBackupScheduler
 import com.xunji.note.data.BackupManager
@@ -102,6 +103,7 @@ import com.xunji.note.ui.components.XunjiDialog
 import com.xunji.note.util.ClipboardWatch
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** 每个页面自带一层氛围背景：这样页面切换转场时不会互相透出内容。 */
 @Composable
@@ -220,6 +222,20 @@ fun XunjiApp() {
                 AppLog.info("分享", "已把分享内容存为新笔记")
                 switchTab(Route.Notes)
                 nav.push(Route.Editor(note.id))
+                return@LaunchedEffect
+            }
+            // 外部递进来的 PDF：导入应用里再开阅读器（导入是 IO，放协程）
+            val pdfUri = PendingIntake.takePdf()
+            if (pdfUri != null) {
+                val f = withContext(Dispatchers.IO) {
+                    runCatching { PdfStore.import(context, android.net.Uri.parse(pdfUri)) }.getOrNull()
+                }
+                if (f != null) {
+                    switchTab(Route.Notes)
+                    nav.push(Route.PdfReader(f.name))
+                } else {
+                    showSnackbar("这不是 PDF，或者文件太大（上限 200MB）")
+                }
                 return@LaunchedEffect
             }
             val open = PendingIntake.takeOpenNote()

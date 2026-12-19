@@ -43,6 +43,22 @@
                 <data android:mimeType="text/*" />
             </intent-filter>
 
+            <!-- 别的软件里点 PDF →「打开方式 → 寻记」；也支持把 PDF 分享给寻记。
+                 ⚠️ 只声明 application/pdf，**绝不要再加 application/octet-stream** ——
+                    那等于「任何二进制都能丢给寻记」；2026-12-19 就是这么把 PDF 当文本读进来、
+                    生成了一堆空的「无标题」笔记（那次的教训写在 README 里）。
+                 现在收到 PDF 走的是「导入到应用私有目录 → 开阅读器」，不会再当文本处理。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+
             <!-- 桌面长按图标的快捷方式（见 res/xml/shortcuts.xml） -->
             <meta-data
                 android:name="android.app.shortcuts"

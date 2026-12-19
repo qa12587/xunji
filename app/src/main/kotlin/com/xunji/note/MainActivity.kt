@@ -49,7 +49,28 @@ class MainActivity : FragmentActivity() {
             AppLog.info("小组件", "请求打开笔记")
         }
         when (intent?.action) {
+            // 别的软件里点 PDF →「打开方式 → 寻记」/ 或把 PDF 分享给寻记。
+            // 这时把 PDF **导入到应用里**再打开阅读器（不是当文本读！那个坑在 2026-12-19 修过：
+            // 当时把 application/octet-stream 也声明成可打开，结果任何二进制都被当文本导入、生成空笔记）。
+            Intent.ACTION_VIEW -> {
+                val data = intent.data
+                if (data != null) {
+                    PendingIntake.offerPdf(data.toString())
+                    AppLog.info("PDF", "收到外部打开请求（type=${intent.type ?: "未知"}）")
+                }
+            }
+
             Intent.ACTION_SEND -> {
+                // PDF 分享进来：走 EXTRA_STREAM（Uri），和文本分开处理
+                if (intent.type == "application/pdf") {
+                    val uri = intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)
+                    if (uri != null) {
+                        PendingIntake.offerPdf(uri.toString())
+                        AppLog.info("PDF", "收到分享的 PDF")
+                        intent.action = null
+                        return
+                    }
+                }
                 val text = intent.getStringExtra(Intent.EXTRA_TEXT)
                 if (!text.isNullOrBlank()) {
                     PendingIntake.offerShare(text)

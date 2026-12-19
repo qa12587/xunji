@@ -41,6 +41,7 @@ object PendingIntake {
     private var pendingText: String? = null
     private var pendingKind: Int? = null
     private var pendingOpenNote: String? = null
+    private var pendingPdf: String? = null
 
     /** 上一次收下的分享正文与时间，只用来去重 */
     private var lastText: String? = null
@@ -83,6 +84,26 @@ object PendingIntake {
         val text = pendingText
         pendingText = null
         text
+    }
+
+    /**
+     * 收到外部递进来的 **PDF**（别的软件「打开方式 → 寻记」、或把 PDF 分享给寻记）。
+     *
+     * 只存 Uri 字符串、**不在这里读内容** —— 读文件是 IO，放在消费端（XunjiApp）的协程里做，
+     * 免得卡住收到 Intent 的主线程。
+     */
+    fun offerPdf(uri: String) {
+        synchronized(lock) {
+            pendingPdf = uri
+            revision++
+        }
+    }
+
+    /** 原子取走待处理的 PDF Uri。 */
+    fun takePdf(): String? = synchronized(lock) {
+        val u = pendingPdf
+        pendingPdf = null
+        u
     }
 
     /** 原子取走待处理的快捷方式请求。 */
