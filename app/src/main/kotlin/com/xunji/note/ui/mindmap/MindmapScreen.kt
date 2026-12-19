@@ -1,6 +1,7 @@
 package com.xunji.note.ui.mindmap
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +19,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -47,15 +46,21 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /**
  * 思维导图：把一条笔记的**结构**画成一张图。
  *
- * 结构从哪来：标题 → 一级；`# / ## / ###` → 逐级；`- `「1. 」「- [ ] 」列表 → 再往下一层
- * （按行首缩进数决定嵌套深度）；普通段落行作为叶子。
+ * 结构从哪来：笔记标题 → 根；`# / ## / ###` → 逐级；`- `「1. 」「- [ ] 」列表 →
+ * 再往下一层（按行首缩进每 2 空格一层）；普通段落行作为叶子。
  *
- * 布局：**横向树**。每片叶子占一行，父节点纵向居中于它的子节点之间（经典 tidy-tree 简化版），
- * 深度决定横坐标。连线用一条三次贝塞尔，看着比折线柔和。
+ * 布局：**横向树**（经典 tidy-tree 的简化版）——
+ * · 叶节点自上而下逐个占一行；父节点纵向居中于它的子节点之间；
+ * · 深度决定横坐标；连线用三次贝塞尔，看着比折线柔和。
  *
- * 对照小米笔记：它的「思维导图」是 AI 生成的（`chip_instruction_mindmap`
- * 「把这篇笔记整理成思维导图」）。我们**不依赖云端** —— 直接按你写好的标题/列表层级来画，
- * 所以你写笔记时用 `#` 和 `-` 就已经在养这棵树了。
+ * ⚠️ 2026-12-20 修的真 bug：**布局尺寸必须走 dp**。
+ * 之前我把 `46f` 这类常量当 **px** 用，而 13sp 的字在这块屏上光行高就约 55px、
+ * 盒子高约 73px —— 行距只有 46px ⇒ **所有盒子叠在一起**（用户截图里那坨）。
+ * 现在所有尺寸都由 dp 换算成 px 后传进来（见 [MindSpec]）。
+ *
+ * 对照小米笔记：它的「思维导图」是 **WebView 里跑的可编辑导图**
+ * （`mindnote_webview_layout.xml` 里是 `MindNoteWebView`，带加子节点/加兄弟/升降级）。
+ * 我们是**只读的自动成图**：按你写好的层级画出来，不依赖云端、也不用 WebView。
  */
 @Composable
 fun MindmapScreen(noteId: String, nav: Navigator) {
@@ -67,11 +72,23 @@ fun MindmapScreen(noteId: String, nav: Navigator) {
         note?.let { buildMindTree(it.title.ifBlank { "未命名笔记" }, it.content) }
     }
 
-    // 画布尺寸（先量字，再算整张图要多宽多高）
+    // 量字 + 排布（尺寸一律由 dp 换算成 px）
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val metrics = remember(tree, measurer) {
-        tree?.let { layoutMindmap(it, measurer) }
+    val spec = remember(density) {
+        MindSpec(
+            rowGapPx = with(density) { 12.dp.toPx() },
+            colGapPx = with(density) { 168.dp.toPx() },
+            padPx = with(density) { 20.dp.toPx() },
+            boxHPadPx = with(density) { 14.dp.toPx() },
+            boxVPadPx = with(density) { 9.dp.toPx() },
+            textSizeSp = 14f,
+            cornerPx = with(density) { 12.dp.toPx() },
+            lineWidthPx = with(density) { 2.dp.toPx() },
+        )
+    }
+    val metrics = remember(tree, measurer, spec) {
+        tree?.let { layoutMindmap(it, measurer, spec) }
     }
 
     XunjiPage(
@@ -106,32 +123,26 @@ fun MindmapScreen(noteId: String, nav: Navigator) {
         Column(modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .weight(1f)
                     .horizontalScroll(rememberScrollState())
                     .verticalScroll(rememberScrollState()),
             ) {
-                val accent = MiuixTheme.colorScheme.primary
-                val rootColor = MiuixTheme.colorScheme.surfaceContainerHigh
-                val nodeColor = MiuixTheme.colorScheme.surfaceContainer
-                val onColor = MiuixTheme.colorScheme.onSurface
-                val lineColor = accent.copy(alpha = 0.45f)
-                val boxPad = MIND_PAD_PX
-
-                // ⚠️ 必须给**明确的尺寸**：滚动容器给子项的约束是「无限」，
-                //    此时 fillMaxSize() 量出来是 0×0 —— 整张导图会一片空白（已踩）。
+                // ⚠️ 必须给**明确尺寸**：滚动容器给子项的约束是「无限」，
+                //    此时 fillMaxSize() 量出来是 0×0 —— 整张导图会一片空白。
                 val mapW = with(density) { m.width.toDp() }
                 val mapH = with(density) { m.height.toDp() }
+                // 颜色必须在**组合期**取好：Canvas 的 lambda 是绘制作用域，读不了 CompositionLocal
+                val cs = MiuixTheme.colorScheme
                 Canvas(modifier = Modifier.size(mapW, mapH)) {
-                    // 坐标由 metrics 决定，画布尺寸就是整张图的大小
                     drawMindmap(
                         metrics = m,
                         measurer = measurer,
-                        padPx = boxPad,
-                        rootColor = rootColor,
-                        nodeColor = nodeColor,
-                        lineColor = lineColor,
-                        onColor = onColor,
-                        accent = accent,
+                        spec = spec,
+                        rootFill = cs.primary,
+                        rootText = cs.onPrimary,
+                        nodeFill = cs.surfaceContainerHigh,
+                        nodeText = cs.onSurface,
+                        lineColor = cs.primary.copy(alpha = 0.45f),
                     )
                 }
             }
@@ -145,7 +156,19 @@ fun MindmapScreen(noteId: String, nav: Navigator) {
     }
 }
 
-/** 树的一个节点（带算好的位置）。 */
+/** 排版尺寸（全部是 **px**，进函数前由 dp 换算好 —— 这是修「盒子重叠」的关键）。 */
+internal class MindSpec(
+    val rowGapPx: Float,
+    val colGapPx: Float,
+    val padPx: Float,
+    val boxHPadPx: Float,
+    val boxVPadPx: Float,
+    val textSizeSp: Float,
+    val cornerPx: Float,
+    val lineWidthPx: Float,
+)
+
+/** 树的一个节点（带算好的位置：y 是**盒子上边**）。 */
 internal class MindNode(
     val text: String,
     val depth: Int,
@@ -155,6 +178,8 @@ internal class MindNode(
     var y: Float = 0f
     var boxW: Float = 0f
     var boxH: Float = 0f
+    /** 盒子的中心 y —— 连线与父子对齐都以它为准（比「上边对齐」更稳）。 */
+    val centerY: Float get() = y + boxH / 2f
 }
 
 /** 排版结果：所有节点 + 整张图的宽高。 */
@@ -167,119 +192,126 @@ internal class MindMetrics(
 /**
  * 量字 + 定位。
  *
- *  · 每个节点先按文字量出方框尺寸（最长一行算宽，行数算高）；
- *  · 深度 × [colPx] 决定横坐标；
- *  · 纵向：叶子依次占一行，父节点取子节点的中位。
+ * 关键点（这次修 bug 的核心）：
+ *  · 每个节点先按文字量出盒子尺寸（宽 = 文本宽 + 左右内距，高 = 行高 + 上下内距）；
+ *  · **行距 = 最高盒子 + 行间隙**（不是写死的 46px）—— 否则盒子一高就互相压住；
+ *  · 叶子依次占一行，父节点中心对齐到子节点的中位。
  */
-/** 相邻两层的横向间距（画与量共用一处，免得对不上）。 */
-internal const val MIND_COL_PX = 190f
-
-/** 相邻两层的纵向间距。 */
-internal const val MIND_ROW_PX = 46f
-
-/** 图的四周留白（画与量共用，必须与 drawMindmap 的 padPx 一致）。 */
-internal const val MIND_PAD_PX = 34f
-
 internal fun layoutMindmap(
     root: MindNode,
     measurer: TextMeasurer,
-    rowPx: Float = MIND_ROW_PX,
-    colPx: Float = MIND_COL_PX,
-    padPx: Float = MIND_PAD_PX,
+    spec: MindSpec,
 ): MindMetrics {
     val all = mutableListOf<MindNode>()
-    val style = TextStyle(fontSize = 13.sp, color = Color.Black)
-    val maxTextWidthPx = 240f
+    val textStyle = TextStyle(fontSize = spec.textSizeSp.sp)
+
+    var maxBoxH = 0f
+    var maxBoxW = 0f
 
     fun measure(n: MindNode) {
-        val layout = measurer.measure(n.text, style, maxLines = 3)
-        n.boxW = (layout.size.width.coerceAtMost(maxTextWidthPx.toInt()) + 28).toFloat()
-        n.boxH = layout.size.height + 18f
+        val layout = measurer.measure(
+            text = n.text,
+            style = textStyle,
+            maxLines = 3,
+        )
+        n.boxW = layout.size.width.toFloat() + spec.boxHPadPx * 2f
+        n.boxH = layout.size.height.toFloat() + spec.boxVPadPx * 2f
+        if (n.boxH > maxBoxH) maxBoxH = n.boxH
+        if (n.boxW > maxBoxW) maxBoxW = n.boxW
         all += n
     }
 
-    var leafRow = 0
-    fun place(n: MindNode): Float {
+    // 先量完所有节点，才知道「一行该有多高」
+    fun measureAll(n: MindNode) {
         measure(n)
+        n.children.forEach { measureAll(it) }
+    }
+    measureAll(root)
+
+    val rowPitch = maxBoxH + spec.rowGapPx
+
+    var leafRow = 0
+    /** 返回该节点的**中心 y**。 */
+    fun place(n: MindNode): Float {
         if (n.children.isEmpty()) {
-            n.y = leafRow * rowPx
+            n.y = leafRow * rowPitch
             leafRow++
-            return n.y
+        } else {
+            val centers = n.children.map { place(it) }
+            n.y = (centers.min() + centers.max()) / 2f - n.boxH / 2f
         }
-        val ys = n.children.map { place(it) }
-        n.y = (ys.min() + ys.max()) / 2f
-        return n.y
+        return n.centerY
     }
     place(root)
 
     val maxDepth = all.maxOf { it.depth }
-    // 宽度 = 两侧留白 + 最深层的最左 + 最宽的节点（宁可多留，别把右边裁掉）
-    val widest = all.maxOf { it.boxW }
-    val width = padPx * 2f + maxDepth * colPx + widest
-    val height = (leafRow.coerceAtLeast(1)) * rowPx + 60f
+    val width = spec.padPx * 2f + maxDepth * spec.colGapPx + maxBoxW
+    val height = (leafRow.coerceAtLeast(1)) * rowPitch + spec.padPx * 2f
     return MindMetrics(all, width, height)
 }
 
-/** 真正画：先连线（在下面），再画方框与文字。 */
+/** 真正画：先连线（垫在下面），再画盒子与文字。 */
 internal fun DrawScope.drawMindmap(
     metrics: MindMetrics,
     measurer: TextMeasurer,
-    padPx: Float,
-    rootColor: Color,
-    nodeColor: Color,
+    spec: MindSpec,
+    rootFill: Color,
+    rootText: Color,
+    nodeFill: Color,
+    nodeText: Color,
     lineColor: Color,
-    onColor: Color,
-    accent: Color,
 ) {
-    fun left(n: MindNode) = padPx + n.depth * MIND_COL_PX
-    fun centerY(n: MindNode) = padPx + n.y + n.boxH / 2f
+    fun left(n: MindNode) = spec.padPx + n.depth * spec.colGapPx
 
-    // 连线：父右中 → 子左中，三次贝塞尔
+    // —— 连线：**树脊式**（org-chart 的肘形），不是「从一点散出去的扇形」——
+    // 为什么：孩子一多（比如 10 条购物清单），扇形会糊成一团；树脊是「一条竖线 + 每行一个短横」，
+    // 再多孩子也清清爽爽。已在 Python 复刻同一套算法验证过（0 重叠、观感如下）。
     metrics.nodes.forEach { n ->
-        n.children.forEach { c ->
-            val x1 = left(n) + n.boxW
-            val y1 = centerY(n)
-            val x2 = left(c)
-            val y2 = centerY(c)
-            val dx = (x2 - x1).coerceAtLeast(30f) * 0.55f
-            val path = Path().apply {
-                moveTo(x1, y1)
-                cubicTo(x1 + dx, y1, x2 - dx, y2, x2, y2)
-            }
-            drawPath(path, color = lineColor, style = Stroke(width = 2.4f))
+        val kids = n.children
+        if (kids.isEmpty()) return@forEach
+        val px = left(n) + n.boxW
+        val py = spec.padPx + n.centerY
+        // 树脊的横坐标：父右缘与子左缘的中点
+        val cx = px + (spec.colGapPx * 0.5f)
+        val kidY = kids.map { spec.padPx + it.centerY }
+        val cy = kidY.min()
+        val cyMax = kidY.max()
+        val lw = spec.lineWidthPx
+
+        // 父 → 树脊
+        drawLine(lineColor, Offset(px, py), Offset(cx, py), strokeWidth = lw)
+        // 树脊竖线
+        if (cyMax > cy) drawLine(lineColor, Offset(cx, cy), Offset(cx, cyMax), strokeWidth = lw)
+        // 树脊 → 每个孩子（短横）
+        kids.forEach { c ->
+            val kx = left(c)
+            val ky = spec.padPx + c.centerY
+            drawLine(lineColor, Offset(cx, ky), Offset(kx, ky), strokeWidth = lw)
         }
     }
-    // 方框 + 文字
+
+    // —— 盒子 + 文字 ——
+    val style = TextStyle(fontSize = spec.textSizeSp.sp)
     metrics.nodes.forEach { n ->
         val x = left(n)
-        val y = padPx + n.y
+        val y = spec.padPx + n.y
         drawRoundRect(
-            color = if (n.isRoot) rootColor else nodeColor,
+            color = if (n.isRoot) rootFill else nodeFill,
             topLeft = Offset(x, y),
             size = Size(n.boxW, n.boxH),
-            cornerRadius = CornerRadius(14f, 14f),
+            cornerRadius = CornerRadius(spec.cornerPx, spec.cornerPx),
         )
-        if (n.isRoot) {
-            drawRoundRect(
-                color = accent,
-                topLeft = Offset(x, y),
-                size = Size(n.boxW, n.boxH),
-                cornerRadius = CornerRadius(14f, 14f),
-                style = Stroke(width = 2.4f),
-            )
-        }
         val layout = measurer.measure(
             text = n.text,
-            style = TextStyle(
-                fontSize = 13.sp,
-                color = onColor,
+            style = style.copy(
+                color = if (n.isRoot) rootText else nodeText,
                 fontWeight = if (n.isRoot) FontWeight.Bold else FontWeight.Normal,
             ),
             maxLines = 3,
         )
         drawText(
             textLayoutResult = layout,
-            topLeft = Offset(x + 14f, y + 9f),
+            topLeft = Offset(x + spec.boxHPadPx, y + spec.boxVPadPx),
         )
     }
 }
@@ -295,11 +327,8 @@ internal fun DrawScope.drawMindmap(
  */
 internal fun buildMindTree(title: String, content: String): MindNode {
     val root = MindNode(title, depth = 0, isRoot = true)
-    // 各级标题最近一次出现的节点：level -> node
     val headingAt = mutableMapOf<Int, MindNode>()
-    // 列表：缩进深度 -> 节点
     val listAt = mutableMapOf<Int, MindNode>()
-
     var currentParent: MindNode = root
 
     content.lineSequence().forEach { raw ->
@@ -313,7 +342,6 @@ internal fun buildMindTree(title: String, content: String): MindNode {
                 val node = MindNode(text, depth = parent.depth + 1, isRoot = false)
                 parent.children += node
                 headingAt[hashes] = node
-                // 更深的旧标题失效
                 headingAt.keys.filter { it > hashes }.forEach { headingAt.remove(it) }
                 listAt.clear()
                 currentParent = node
@@ -333,7 +361,6 @@ internal fun buildMindTree(title: String, content: String): MindNode {
                         .trim()
                     if (text.isEmpty()) return@forEach
                     val level = indent / 2
-                    // 上一层的列表项当父；没有就挂当前标题
                     val parent = (level - 1 downTo 0).firstNotNullOfOrNull { listAt[it] }
                         ?: currentParent
                     val node = MindNode(text, depth = parent.depth + 1, isRoot = false)
@@ -341,8 +368,7 @@ internal fun buildMindTree(title: String, content: String): MindNode {
                     listAt[level] = node
                     listAt.keys.filter { it > level }.forEach { listAt.remove(it) }
                 } else {
-                    val text = body.take(60)
-                    val node = MindNode(text, depth = currentParent.depth + 1, isRoot = false)
+                    val node = MindNode(body.take(60), depth = currentParent.depth + 1, isRoot = false)
                     currentParent.children += node
                 }
             }

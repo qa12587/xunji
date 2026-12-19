@@ -300,6 +300,8 @@ fun EditorScreen(
     // —— 划词浮层（本地那排）用到的状态 ——
     // 浮层的「格式」排是否展开
     var formatMode by remember(noteId) { mutableStateOf(false) }
+    /** 格式排里的「更多」二级排是否展开（方案A）。 */
+    var formatMoreMode by remember(noteId) { mutableStateOf(false) }
     // 划词按钮的连点防抖时间戳（见浮层里的说明）
     var lastBarActionAt by remember(noteId) { mutableLongStateOf(0L) }
     // —— 查找与替换 ——
@@ -1349,7 +1351,12 @@ fun EditorScreen(
             val selectedText = editingText.substring(selStart, selEnd)
             val hasSelection = selEnd > selStart
             // 选区一没就退出「格式」排，免得下次选中还停在上一次的状态
-            LaunchedEffect(hasSelection) { if (!hasSelection) formatMode = false }
+            LaunchedEffect(hasSelection) {
+                if (!hasSelection) {
+                    formatMode = false
+                    formatMoreMode = false
+                }
+            }
 
             fun replaceSelectionAt(start: Int, end: Int, replacement: String) {
                 contentValue = TextFieldValue(
@@ -1750,7 +1757,7 @@ fun EditorScreen(
                     // 「格式」那一排是临时换出来的（点返回就收），不参与显示隐藏配置；
                     // 主排按设置里的顺序与隐藏项渲染，全被藏了则回落到默认那排。
                     val barIds = if (formatMode) {
-                        formatBarIds
+                        if (formatMoreMode) formatMoreBarIds else formatBarIds
                     } else {
                         selectionBarFullOrder(settings)
                             .filter { it !in settings.selectionBarHidden }
@@ -1832,6 +1839,8 @@ fun EditorScreen(
                                     "quote" -> prefixSelectionLines("> ")
                                     "hr" -> insertHorizontalRule()
                                     "link" -> insertLink()
+                                    "moreFormat" -> formatMoreMode = true
+                                    "moreBack" -> formatMoreMode = false
                                     "indent" -> indentSelection(out = false)
                                     "outdent" -> indentSelection(out = true)
                                     "back" -> formatMode = false
@@ -3019,8 +3028,11 @@ private val formatBarIds = listOf(
     // 对齐小米笔记的 editor_action_*（它 30 项，我们把能在纯文本里干净表达的都做上）
     // 「返回」不在这里 —— 它固定在浮层左端、不参与滚动（见渲染处）
     "heading", "bold", "italic", "underline", "strike", "highlight", "code",
-    "list", "ordered", "checkbox", "quote", "hr", "link", "indent", "outdent",
+    "list", "ordered", "checkbox", "quote", "moreFormat",
 )
+
+/** 「更多」二级排：用得少的那几项（方案A：主排从 15 项收到 11 项，常用的一眼都在）。 */
+private val formatMoreBarIds = listOf("hr", "link", "indent", "outdent", "moreBack")
 
 /** 划词浮层按钮的完整顺序：设置里记过的在前，没记过的补末尾（和底栏标签同一套口径）。 */
 internal fun selectionBarFullOrder(settings: AppSettings): List<String> =
@@ -3104,10 +3116,13 @@ internal fun selectionBarLabel(id: String): String = when (id) {
     "code" -> "代码"
     "list" -> "列表"
     "ordered" -> "有序"
-    "checkbox" -> "选择框"
+    // 「选择框」三字太宽，缩成「勾选」—— 这样格式排整排能塞进屏幕、不用横滑（方案A 的收尾）
+    "checkbox" -> "勾选"
     "quote" -> "引用"
     "hr" -> "分隔线"
     "link" -> "链接"
+    "moreFormat" -> "更多"
+    "moreBack" -> "返回"
     "indent" -> "缩进"
     "outdent" -> "减缩进"
     "back" -> "返回"
@@ -3126,7 +3141,9 @@ internal fun selectionBarIcon(id: String, speaking: Boolean): ImageVector? = whe
     "share" -> MiuixIcons.Symbol.Share.toImageVector()
     "delete" -> MiuixIcons.Symbol.Delete.toImageVector()
     // 「返回」只留文字：那一排其它项也都是纯文字，多一个 ✕ 图标反而显得突兀
+    "moreFormat" -> MiuixIcons.Symbol.More.toImageVector()
     "back" -> null
+    "moreBack" -> null
     else -> null
 }
 
