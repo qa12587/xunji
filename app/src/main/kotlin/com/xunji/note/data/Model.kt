@@ -151,8 +151,9 @@ data class AppSettings(
     // 多选操作栏：顺序与逐个隐藏（id: delete / private / pin / move）
     val multiSelectOrder: List<String> = listOf("delete", "private", "pin", "move", "tag"),
     val multiSelectHidden: List<String> = emptyList(),
-    // 编辑器底栏按钮：顺序与逐个隐藏（id 见 EditorScreen.editorActionIds；
-    // 撤销、重做与更多都在顶栏。默认只放三颗，其余操作要手动打开才会进底栏）
+    // 编辑器底栏按钮：顺序与逐个隐藏（id 见 EditorScreen.editorActionIds / editorGroupIds；
+    // 撤销、重做与更多都在顶栏。默认只放三颗，其余操作与「插入」「导出」两个分组
+    // 由 EditorScreen.editorBarDefaultIds 补上 —— 分组点开是小米那种锚定小菜单）
     val editorBarOrder: List<String> = listOf("style", "pin", "image"),
     val editorBarHidden: List<String> = emptyList(),
     // 笔记操作面板（「更多 → 笔记操作」）的项与顺序
