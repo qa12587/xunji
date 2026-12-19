@@ -1730,7 +1730,18 @@ fun EditorScreen(
                         .xunjiBarSurface(bodyBackdrop, corner = XunjiBar.selectionCorner),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // 格式排有 16 颗按钮、一行放不下 —— 里面套一层可横向滚动的 Row
+                    // 「返回」**固定在左端、不参与滚动**：
+                    // 格式排有十几颗按钮，要退出得一路滑到最右 —— 太别扭。
+                    if (formatMode) {
+                        SelectionBarButton(
+                            id = "back",
+                            speaking = speaking,
+                            textOnly = true,
+                            onClick = { formatMode = false },
+                        )
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    // 格式排一行放不下 —— 套一层可横向滚动的 Row
                     // （主排只有几颗，滚不动也看不出区别）
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -1749,6 +1760,7 @@ fun EditorScreen(
                         SelectionBarButton(
                             id = barId,
                             speaking = speaking,
+                            textOnly = formatMode,
                             onClick = {
                                 // —— 连点防抖 ——
                                 // 划词浮层的按钮大多「执行一次就有副作用」：待办会新建一张清单、
@@ -3005,9 +3017,9 @@ internal val selectionBarIds =
 // 「格式」排：纯文字（正文是纯文本，格式就是往文字里写 Markdown 标记）
 private val formatBarIds = listOf(
     // 对齐小米笔记的 editor_action_*（它 30 项，我们把能在纯文本里干净表达的都做上）
+    // 「返回」不在这里 —— 它固定在浮层左端、不参与滚动（见渲染处）
     "heading", "bold", "italic", "underline", "strike", "highlight", "code",
     "list", "ordered", "checkbox", "quote", "hr", "link", "indent", "outdent",
-    "back",
 )
 
 /** 划词浮层按钮的完整顺序：设置里记过的在前，没记过的补末尾（和底栏标签同一套口径）。 */
@@ -3020,6 +3032,15 @@ private fun SelectionBarButton(
     id: String,
     speaking: Boolean,
     onClick: () -> Unit,
+    /**
+     * 「格式」那一排专用：**纯文字、宽度按内容自适应**。
+     *
+     * 主排是「图标 + 两字小标签」，按固定 32dp 排得整齐；
+     * 但格式排是纯文字、而且有「下划线」「选择框」这种三字标签 ——
+     * 套 32dp 就会**折行**成「下/划线」，整排变成两行高（用户截图反馈）。
+     * 所以格式排改成本模式：宽度随文字走（左右各 10dp 内边距）、单行不换行。
+     */
+    textOnly: Boolean = false,
 ) {
     val haptics = LocalXunjiHaptics.current
     // 删除那颗用警示色，别跟旁边几颗长得一样
@@ -3027,17 +3048,23 @@ private fun SelectionBarButton(
     val icon = selectionBarIcon(id, speaking)
     Column(
         modifier = Modifier
-            .width(XunjiBar.selectionButtonWidth)
-            .height(38.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable {
-                haptics.tap()
-                onClick()
-            },
+            .then(
+                if (textOnly) {
+                    // 不设宽：由文字撑开（padding 放在 clickable 之后 = 内边距，点击区含它）
+                    Modifier.height(38.dp).clip(RoundedCornerShape(10.dp)).clickable {
+                        haptics.tap(); onClick()
+                    }.padding(horizontal = 11.dp)
+                } else {
+                    Modifier.width(XunjiBar.selectionButtonWidth).height(38.dp)
+                        .clip(RoundedCornerShape(10.dp)).clickable {
+                            haptics.tap(); onClick()
+                        }
+                },
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        if (icon != null) {
+        if (icon != null && !textOnly) {
             Icon(
                 imageVector = icon,
                 contentDescription = selectionBarLabel(id),
@@ -3048,8 +3075,11 @@ private fun SelectionBarButton(
         }
         Text(
             text = selectionBarLabel(id),
-            style = MiuixTheme.textStyles.footnote1.copy(fontSize = if (icon == null) 12.sp else 9.sp),
+            style = MiuixTheme.textStyles.footnote1.copy(fontSize = if (textOnly || icon == null) 12.sp else 9.sp),
             color = tint,
+            // 关键：单行不换行，宁可让它宽一点
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -3079,7 +3109,7 @@ internal fun selectionBarLabel(id: String): String = when (id) {
     "hr" -> "分隔线"
     "link" -> "链接"
     "indent" -> "缩进"
-    "outdent" -> "取消缩进"
+    "outdent" -> "减缩进"
     "back" -> "返回"
     else -> id
 }
