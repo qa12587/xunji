@@ -334,7 +334,9 @@ fun FolderNotesScreen(folderId: String, nav: Navigator) {
     val settings by repo.settings.collectAsState()
     val folder = folders.firstOrNull { it.id == folderId }
     val matched = remember(notes, folderId) {
-        notes.filter { it.folderId == folderId && !it.isDeleted }.sortedByDescending { it.updatedAt }
+        // 排除私密空间（archived）：私密笔记不该从文件夹里露出来
+        notes.filter { it.folderId == folderId && !it.isDeleted && !it.archived }
+            .sortedByDescending { it.updatedAt }
     }
 
     val listState = rememberLazyListState()

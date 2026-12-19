@@ -22,6 +22,8 @@ class BackupManager(private val context: Context, private val repo: NoteReposito
         const val MANIFEST = "manifest.json"
         const val NOTES = "notes.json"
         const val SETTINGS = "settings.json"
+        /** 版本历史也跟着备份：不带的话换机恢复后「版本历史」整页是空的。 */
+        const val REVISIONS = "revisions.json"
         private const val REMOTE_PREFIX = "xunji-"
         private const val IMAGES_PREFIX = "images/"
         private const val FONTS_PREFIX = "fonts/"
@@ -71,6 +73,12 @@ class BackupManager(private val context: Context, private val repo: NoteReposito
                 audiosDir().listFiles()?.filter { it.isFile }.orEmpty()
             } else {
                 emptyList()
+            }
+
+            if (settings.backupIncludeNotes) {
+                zip.putNextEntry(ZipEntry(REVISIONS))
+                zip.write(repo.exportRevisionsJson().toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
             }
 
             if (settings.backupIncludeSettings) {
@@ -186,6 +194,7 @@ class BackupManager(private val context: Context, private val repo: NoteReposito
     fun extractBackup(zipFile: File): NoteBackupFile? {
         var jsonText: String? = null
         var settingsText: String? = null
+        var revisionsText: String? = null
         var fontsWritten = 0
         ZipInputStream(zipFile.inputStream().buffered()).use { zin ->
             var entry = zin.nextEntry
@@ -193,6 +202,8 @@ class BackupManager(private val context: Context, private val repo: NoteReposito
                 when {
                     entry.name == NOTES -> jsonText = zin.readBytes().toString(Charsets.UTF_8)
                     entry.name == SETTINGS -> settingsText = zin.readBytes().toString(Charsets.UTF_8)
+                    entry.name == REVISIONS ->
+                        revisionsText = zin.readBytes().toString(Charsets.UTF_8)
                     entry.name.startsWith(IMAGES_PREFIX) -> {
                         val name = entry.name.removePrefix(IMAGES_PREFIX)
                         if (name.isNotBlank()) {
@@ -218,6 +229,9 @@ class BackupManager(private val context: Context, private val repo: NoteReposito
             }
         }
         if (fontsWritten > 0) repo.refreshFonts()
+        // 版本历史：按 id 去重合并（这一步要在导入笔记之前做完，无所谓先后；
+        // 放这里是为了「恢复完立刻能看到版本」）
+        revisionsText?.let { repo.importRevisionsJson(it) }
         // 设置：有就恢复（保留当前 WebDAV 账号，免得把恢复通道自己换掉）
         settingsTextPresent = settingsText != null
         settingsText?.let { repo.applySettingsJson(it, keepCredentials = true) }

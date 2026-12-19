@@ -289,9 +289,40 @@ fun createNote(kind: NoteKind = NoteKind.Text, title: String = "", content: Stri
 
     fun purge(id: String?) {
         if (id == null) return
-        val title = findNote(id)?.displayTitle ?: "笔记"
+        val note = findNote(id) ?: return
+        val title = note.displayTitle
         mutate { it.filterNot { n -> n.id == id } }
+        // ⚠️ 以前只把笔记从列表里摘掉，**附件文件留在磁盘上没人管** ——
+        // 彻底删除的笔记越多，孤儿图片/录音就攒得越多（还都会被备份打包上传）。
+        // 现在按「还有没有别的笔记引用」来清：duplicate 出来的副本是共用文件名的，
+        // 所以不能见一个删一个。
+        dropOrphanAttachments(note.images, note.audios)
+        // 版本历史也跟着走 —— dropRevisionsOf 之前只定义、没人调用，
+        // 于是彻底删掉的笔记在 revisions.json 里永远留着（死数据越攒越多）
+        dropRevisionsOf(id)
         AppLog.add("笔记", "彻底删除「$title」")
+    }
+
+    /**
+     * 清掉不再被任何笔记引用的附件文件。
+     *
+     * 引用判定看的是**整份列表**（含回收站里的笔记）：只要还有一条笔记（哪怕在回收站里）
+     * 引用着这个文件，就不能删 —— 否则回收站里那条恢复出来就是坏图。
+     */
+    private fun dropOrphanAttachments(images: List<String>, audios: List<String>) {
+        if (images.isEmpty() && audios.isEmpty()) return
+        val allImages = _notes.value.flatMap { it.images }.toSet()
+        val allAudios = _notes.value.flatMap { it.audios }.toSet()
+        var freed = 0
+        images.filterNot { it in allImages }.forEach { name ->
+            store.deleteImage(name)
+            freed++
+        }
+        audios.filterNot { it in allAudios }.forEach { name ->
+            store.deleteAudio(name)
+            freed++
+        }
+        if (freed > 0) AppLog.add("笔记", "顺带清理未引用的附件 $freed 个")
     }
 
     // ---------- 新建草稿（避免"点了 + 又返回"留下空笔记）----------
@@ -334,8 +365,13 @@ fun createNote(kind: NoteKind = NoteKind.Text, title: String = "", content: Stri
     }
 
     fun purgeAllTrashed() {
-        val count = _notes.value.count { it.isDeleted }
+        val trashed = _notes.value.filter { it.isDeleted }
+        val count = trashed.size
         mutate { list -> list.filterNot { it.isDeleted } }
+        trashed.forEach { note ->
+            dropOrphanAttachments(note.images, note.audios)
+            dropRevisionsOf(note.id)
+        }
         AppLog.add("笔记", "清空回收站 $count 条")
     }
 
@@ -492,6 +528,22 @@ fun createNote(kind: NoteKind = NoteKind.Text, title: String = "", content: Stri
         _notes.value = next
         scope.launch { store.saveNotes(next) }
     }
+
+    /** 版本历史的 JSON 文本（备份用）。 */
+    fun exportRevisionsJson(): String =
+        store.json.encodeToString(ListSerializerRevisions, _revisions.value)
+
+    /** 恢复备份时把版本历史合进来（按 id 去重，避免重复导入同一份备份时翻倍）。 */
+    fun importRevisionsJson(text: String): Int = runCatching {
+        val incoming = store.json.decodeFromString(ListSerializerRevisions, text)
+        val existing = _revisions.value.map { it.id }.toSet()
+        val merged = _revisions.value + incoming.filterNot { it.id in existing }
+        if (merged.size != _revisions.value.size) {
+            _revisions.value = merged
+            scope.launch { store.saveRevisions(merged) }
+        }
+        merged.size - existing.size
+    }.getOrDefault(0)
 
     // ---------- 笔记版本历史 ----------
 

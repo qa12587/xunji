@@ -91,7 +91,9 @@ private fun TagsPage(
     val notes by repo.notes.collectAsState()
     val settings by repo.settings.collectAsState()
     val tags = remember(notes) {
-        notes.filter { !it.isDeleted }
+        // 排除私密空间（archived）：私密笔记的标签不该在标签页聚合出来，
+        // 点进去更不该能看到它的正文 —— 这跟"私密空间与全局搜索隔离"是同一件事。
+        notes.filter { !it.isDeleted && !it.archived }
             .flatMap { it.tags }
             .groupingBy { it }
             .eachCount()
@@ -345,7 +347,8 @@ fun TagNotesScreen(tag: String, nav: Navigator) {
     val notes by repo.notes.collectAsState()
     val settings by repo.settings.collectAsState()
     val matched = remember(notes, tag) {
-        notes.filter { !it.isDeleted && it.tags.contains(tag) }.sortedByDescending { it.updatedAt }
+        notes.filter { !it.isDeleted && !it.archived && it.tags.contains(tag) }
+            .sortedByDescending { it.updatedAt }
     }
 
     val listState = rememberLazyListState()

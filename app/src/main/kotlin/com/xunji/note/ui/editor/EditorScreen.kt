@@ -86,6 +86,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -414,6 +415,15 @@ fun EditorScreen(
         if (changed) repo.maybePushRevision(noteId)
     }
 
+    // —— 「划词浮层跟随选区」的坐标探针 ——
+    // 原来直接用「正文框内部的坐标」当整页坐标，于是浮层跑到页面最顶上、
+    // 压在状态栏下面还被裁掉（用户截图）。改成**统一用窗口坐标**：
+    //   浮层在页 Box 里的位置 = 正文框窗口 Y + 选区在框内的 Y − 页 Box 窗口 Y
+    // 这样不依赖任何 padding 假设，滚动时也能跟住。
+    var fieldTopInWindow by remember(noteId) { mutableFloatStateOf(0f) }
+    var pageTopInWindow by remember(noteId) { mutableFloatStateOf(0f) }
+    var pageHeightPx by remember(noteId) { mutableFloatStateOf(0f) }
+
     // —— 手绘板 ——
     var showDrawing by remember(noteId) { mutableStateOf(false) }
     // 画完把位图写进图片附件：复用现有图片链路，备份与导出都会跟着走
@@ -673,7 +683,12 @@ fun EditorScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(pageBackground),
+                .background(pageBackground)
+                // 记录页 Box 在窗口里的位置与高度：给「跟随选区」换算浮层落点用
+                .onGloballyPositioned { coords ->
+                    pageTopInWindow = coords.localToWindow(Offset.Zero).y
+                    pageHeightPx = coords.size.height.toFloat()
+                },
         ) {
             // 正文单独录一层：工具栏采样它（工具栏在这层之外，不会采到自己）
             Box(
@@ -888,7 +903,11 @@ fun EditorScreen(
                                 }
                             }
                             .focusRequester(bodyFocus)
-                            .onFocusChanged { bodyFocused.value = it.isFocused },
+                            .onFocusChanged { bodyFocused.value = it.isFocused }
+                            // 正文框在窗口里的位置：滚动时会重新回调，所以永远是最新的
+                            .onGloballyPositioned { coords ->
+                                fieldTopInWindow = coords.localToWindow(Offset.Zero).y
+                            },
                         // onTextLayout 是 BasicTextField 的参数，不是 Modifier 的扩展
                         onTextLayout = { bodyTextLayout.value = it },
                         // 三层样式叠一起（都只改「怎么画」，不改文本、不动选区偏移）：
@@ -1184,7 +1203,8 @@ fun EditorScreen(
                 //   滚动时浮层跟着选区一起走（不能用 Popup：它挂在窗口上，
                 //   滚动正文时那条浮层会原地不动）。
                 val followSelection = settings.selectionBarFollowSelection
-                val anchor = remember(selStart, selEnd, bodyTextLayout.value) {
+                // 选区在**正文框内部**的上下边（这两个值不随滚动变化）
+                val selTopInField = remember(selStart, selEnd, bodyTextLayout.value) {
                     val layout = bodyTextLayout.value
                     val offset = selStart.coerceIn(0, layout?.layoutInput?.text?.length ?: 0)
                     if (layout == null || layout.layoutInput.text.isEmpty()) {
@@ -1193,15 +1213,39 @@ fun EditorScreen(
                         runCatching { layout.getBoundingBox(offset).top }.getOrNull()
                     }
                 }
-                val anchorScroll = remember(selStart, selEnd) { scrollState.value }
+                val selBottomInField = remember(selStart, selEnd, bodyTextLayout.value) {
+                    val layout = bodyTextLayout.value
+                    val offset = selEnd.coerceIn(0, layout?.layoutInput?.text?.length ?: 0)
+                    if (layout == null || layout.layoutInput.text.isEmpty()) {
+                        null
+                    } else {
+                        runCatching { layout.getBoundingBox(maxOf(offset - 1, 0)).bottom }.getOrNull()
+                    }
+                }
+                // 浮层自身高度、页高、可放范围（都换成 px，避免 dp/px 混算）
+                val barHeightPx = with(LocalDensity.current) { XunjiBar.height.toPx() }
+                val marginPx = with(LocalDensity.current) { 8.dp.toPx() }
+                val statusBarPx = padding.calculateTopPadding().value * LocalDensity.current.density
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .then(
-                            if (followSelection && anchor != null) {
-                                Modifier
-                                    .offset { IntOffset(0, (anchor - (scrollState.value - anchorScroll)).roundToInt()) }
-                                    .padding(top = 24.dp)
+                            if (followSelection && selTopInField != null && pageHeightPx > 0f) {
+                                Modifier.offset {
+                                    // 选区在**页内**的上下边：窗口坐标相减
+                                    val topY = fieldTopInWindow + selTopInField - pageTopInWindow
+                                    val bottomY = fieldTopInWindow + (selBottomInField ?: selTopInField) -
+                                        pageTopInWindow
+                                    val minY = statusBarPx + marginPx
+                                    val maxY = (pageHeightPx - barHeightPx - marginPx).coerceAtLeast(minY)
+                                    // 优先放在选区上方；上方塞不下就翻到选区下方（避免压住状态栏或超出屏）
+                                    val y = if (topY - barHeightPx - marginPx >= minY) {
+                                        topY - barHeightPx - marginPx
+                                    } else {
+                                        bottomY + marginPx
+                                    }.coerceIn(minY, maxY)
+                                    IntOffset(0, y.roundToInt())
+                                }
                             } else {
                                 Modifier
                                     .align(Alignment.BottomCenter)
@@ -1331,7 +1375,7 @@ fun EditorScreen(
                 showSnackbar("已替换 $count 处")
             }
 
-            if (showFind) {
+            if (showFind && !recording) {
                 FindReplaceBar(
                     modifier = Modifier.align(Alignment.BottomCenter),
                     query = findQuery,
@@ -1835,6 +1879,11 @@ fun EditorScreen(
                     },
                     onClick = {
                         showSheet = false
+                        // 录音中底部已经被录音条占着了，再开查找会两条叠一起
+                        if (recording) {
+                            showSnackbar("正在录音，先停止再查找")
+                            return@BasicComponent
+                        }
                         findQuery = ""
                         replaceQuery = ""
                         findCursor = 0

@@ -139,7 +139,9 @@ fun TrashScreen(
             items(items = trashed, key = { it.id }) { note ->
                 SettingsCard {
                     BasicComponent(
-                        title = note.displayTitle,
+                        // 私密笔记的标题在回收站里也不露出：
+                        // 不然「删掉它」反倒等于把内容念了一遍（私密空间的意义就没了）
+                        title = if (note.archived) "🔒 私密笔记" else note.displayTitle,
                         // 删除时间 + 还剩几天被自动清理（自动清理关掉时只显示时间）
                         summary = buildString {
                             append("删除于 ").append(formatFull(note.deletedAt ?: 0L))

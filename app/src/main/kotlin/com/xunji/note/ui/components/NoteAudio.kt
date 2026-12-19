@@ -58,7 +58,8 @@ fun NoteAudioRow(
     var positionMs by remember(file.name) { mutableIntStateOf(0) }
 
     // 播放中每 200ms 刷新一次进度（不引入定时器，用协程）
-    LaunchedEffect(playing, durationMs) {
+    // key 只放 playing：durationMs 在循环里会被更新，放进去会让协程反复重启（进度条抖）
+    LaunchedEffect(playing) {
         while (playing) {
             player?.let { p ->
                 runCatching {

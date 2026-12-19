@@ -58,7 +58,8 @@ fun StarredScreen(
     val notes by repo.notes.collectAsState()
     val settings by repo.settings.collectAsState()
     val starred = remember(notes) {
-        notes.filter { !it.isDeleted && it.starred }
+        // 同样排除私密空间（archived）：星标过的私密笔记不该跑到收藏页
+        notes.filter { !it.isDeleted && !it.archived && it.starred }
             .sortedByDescending { it.updatedAt }
     }
 

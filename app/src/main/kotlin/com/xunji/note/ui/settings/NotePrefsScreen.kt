@@ -57,9 +57,18 @@ fun NotePrefsScreen(nav: Navigator, showSnackbar: (String) -> Unit) {
     val scrollState = rememberScrollState()
     val blurProgress = rememberBlurProgress(scrollState)
 
+    // 权限结果要处理：被拒时把开关**回滚**并说明原因 ——
+    // 否则开关看着是开的，实际一条通知都发不出去（用户会以为功能坏了）
     val notifPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { }
+    ) { granted ->
+        if (!granted) {
+            repo.updateSettings { s -> s.copy(todoNotification = false) }
+            TodoNotification.cancel(context)
+            AppLog.warn("通知", "通知权限被拒，已把「待办常驻通知」关掉")
+            showSnackbar("没有通知权限，已关闭待办常驻通知")
+        }
+    }
 
     XunjiPage(
         recordProgress = { xunjiScrollTick(scrollState) },
