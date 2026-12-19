@@ -308,7 +308,11 @@ fun XunjiApp() {
         }
 
         // 帧率日志：低于 45fps 才记一条，顺便带上是哪个页面
-        FpsLogger(pageLabel(backStack.lastOrNull() as? Route ?: Route.Notes))
+        // 帧率记录默认关（设置 → 综合功能 → 界面 里可开）；开的时候才挂帧回调
+        FpsLogger(
+            pageName = pageLabel(backStack.lastOrNull() as? Route ?: Route.Notes),
+            enabled = settings.fpsLogEnabled,
+        )
 
         val showBottomBar = !multiSelectActive.value && !overlayActive.value &&
             shownBarItems.isNotEmpty() && (

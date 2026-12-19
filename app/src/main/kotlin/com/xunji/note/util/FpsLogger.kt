@@ -20,7 +20,9 @@ import com.xunji.note.data.AppLog
  * 所以记录时带上界面是不是 RESUMED：不在前台的一律标注「界面未在前台」。
  */
 @Composable
-fun FpsLogger(pageName: String) {
+fun FpsLogger(pageName: String, enabled: Boolean = false) {
+    // 没开就完全不挂帧回调（连 DisposableEffect 都不进）—— 开关默认是关的
+    if (!enabled) return
     val nameState = rememberUpdatedState(pageName)
     // 生命周期读的是实时值（doFrame 里现读现取），不是组合时快照
     val owner = LocalLifecycleOwner.current

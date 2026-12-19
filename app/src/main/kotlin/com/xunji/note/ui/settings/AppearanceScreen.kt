@@ -482,8 +482,9 @@ fun AppearanceScreen(
                 fonts.forEach { fileName ->
                     BasicComponent(
                         title = fileName.substringBeforeLast('.'),
-                        // 文件名是数据，不跟小字开关走
-                        summary = fileName,
+                        // 字体文件名在「字体大小 / 导入字体」下面就是一行说明性小字，
+                        // 那块本身就归小字开关管，跟着一起走
+                        summary = smallHint(settings, fileName),
                         endActions = {
                             IconButton(onClick = {
                                 repo.deleteFont(fileName)

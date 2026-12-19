@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -102,6 +103,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -126,6 +128,7 @@ import com.xunji.note.ui.nav.Route
 import com.xunji.note.ui.noteColor
 import com.xunji.note.util.formatChineseDateTime
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
@@ -1019,17 +1022,43 @@ fun EditorScreen(
             }
 
             if (hasSelection && !showFind) {
+                // —— 浮层位置 ——
+                // 贴底档：跟底部工具栏同一处（默认）。
+                // 跟随档：算出「选中那段文字顶部」在内容里的坐标，绘制期再减去滚动差值 →
+                //   滚动时浮层跟着选区一起走（不能用 Popup：它挂在窗口上，
+                //   滚动正文时那条浮层会原地不动）。
+                val followSelection = settings.selectionBarFollowSelection
+                val anchor = remember(selStart, selEnd, bodyTextLayout.value) {
+                    val layout = bodyTextLayout.value
+                    val offset = selStart.coerceIn(0, layout?.layoutInput?.text?.length ?: 0)
+                    if (layout == null || layout.layoutInput.text.isEmpty()) {
+                        null
+                    } else {
+                        runCatching { layout.getBoundingBox(offset).top }.getOrNull()
+                    }
+                }
+                val anchorScroll = remember(selStart, selEnd) { scrollState.value }
                 Row(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .imePadding()
-                        .navigationBarsPadding()
+                        .align(Alignment.TopStart)
+                        .then(
+                            if (followSelection && anchor != null) {
+                                Modifier
+                                    .offset { IntOffset(0, (anchor - (scrollState.value - anchorScroll)).roundToInt()) }
+                                    .padding(top = 24.dp)
+                            } else {
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .imePadding()
+                                    .navigationBarsPadding()
+                                    .padding(bottom = 12.dp)
+                            },
+                        )
+                        .padding(horizontal = 6.dp)
                         // 尺寸与材质都跟主底栏走（见 XunjiBar）：同一处上下交替出现的几条栏
                         // 必须长一个样，否则切换时会一跳一跳的。
-                        .padding(bottom = 12.dp)
                         .height(XunjiBar.height)
-                        .xunjiBarSurface(bodyBackdrop)
-                        .padding(horizontal = 6.dp),
+                        .xunjiBarSurface(bodyBackdrop),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // 「格式」那一排是临时换出来的（点返回就收），不参与显示隐藏配置；
@@ -1721,7 +1750,8 @@ fun EditorScreen(
                 )
                 BasicComponent(
                     title = if (note.reminderAt > 0) {
-                        "提醒时间：${formatFull(note.reminderAt)}"
+                        // 已设提醒时用图标（主题色铃铛）体现，不再把整串时间写进标题
+                        "设置提醒"
                     } else {
                         "设置提醒"
                     },

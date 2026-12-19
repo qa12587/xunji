@@ -135,6 +135,22 @@ fun NotePrefsScreen(nav: Navigator, showSnackbar: (String) -> Unit) {
                     },
                 )
                 SwitchPreference(
+                    checked = settings.selectionBarFollowSelection,
+                    onCheckedChange = { on ->
+                        repo.updateSettings { s -> s.copy(selectionBarFollowSelection = on) }
+                        AppLog.info("编辑", if (on) "划词浮层：跟随选区" else "划词浮层：贴屏幕底")
+                    },
+                    title = "划词浮层跟随选区",
+                    summary = smallHint(
+                        settings,
+                        if (settings.selectionBarFollowSelection) {
+                            "浮在选中那段文字的上方"
+                        } else {
+                            "关掉则贴在屏幕底部（和底部工具栏同一处）"
+                        },
+                    ),
+                )
+                SwitchPreference(
                     checked = settings.markdownRendering,
                     onCheckedChange = { on ->
                         repo.updateSettings { s -> s.copy(markdownRendering = on) }

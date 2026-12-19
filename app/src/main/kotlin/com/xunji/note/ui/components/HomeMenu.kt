@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.xunji.note.data.AppSettings
-import com.xunji.note.ui.components.menuHint
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -92,7 +91,8 @@ fun HomeMenu(
             MenuRow(
                 icon = MiuixIcons.Symbol.GridView.toImageVector(),
                 title = "切换视图",
-                summary = menuHint(settings, if (settings.listMode == 0) "网格视图" else "列表视图"),
+                // 当前值是「数据/状态」，不跟小字开关走（藏了就看不出现在是哪种视图）
+                summary = if (settings.listMode == 0) "网格视图" else "列表视图",
                 arrow = MenuArrow.Forward,
                 onClick = {
                     onUpdate { it.copy(listMode = if (it.listMode == 0) 1 else 0) }
@@ -102,7 +102,7 @@ fun HomeMenu(
             MenuRow(
                 icon = MiuixIcons.Symbol.Sort1.toImageVector(),
                 title = "排序方式",
-                summary = menuHint(settings, if (settings.sortMode == 0) "创建时间" else "更新时间"),
+                summary = if (settings.sortMode == 0) "创建时间" else "更新时间",
                 arrow = MenuArrow.Forward,
                 onClick = { sortExpanded = !sortExpanded },
             )
@@ -131,7 +131,7 @@ fun HomeMenu(
             MenuRow(
                 icon = MiuixIcons.Symbol.Filter.toImageVector(),
                 title = "筛选",
-                summary = menuHint(settings, filterName(settings.filterMode)),
+                summary = filterName(settings.filterMode),
                 arrow = MenuArrow.Forward,
                 onClick = { filterExpanded = !filterExpanded },
             )
