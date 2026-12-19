@@ -10,5 +10,7 @@
 
     <!-- 桌面小组件 -->
     <string name="widget_description">把还没做完的待办摆在桌面上</string>
+    <string name="widget_new_note_description">点一下直接新建一条笔记</string>
+    <string name="widget_new_todo_description">点一下直接新建一条待办</string>
     <string name="widget_note_description">把最近改过的那条笔记摆在桌面上</string>
 </resources>

@@ -9,6 +9,7 @@ import com.xunji.note.util.NoteShare
 import com.xunji.note.util.formatFull
 import top.yukonga.miuix.kmp.icon.symbol.AlarmMuted
 import top.yukonga.miuix.kmp.icon.symbol.Alarm
+import top.yukonga.miuix.kmp.icon.symbol.Schedule
 import com.xunji.note.util.ReminderScheduler
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.squircle.squircleBackground
@@ -733,6 +734,7 @@ fun EditorScreen(
         "delete" -> if (settings.useTrash) "移到回收站" else "删除笔记"
         "todo" -> if (note.kind == NoteKind.Todo) "转为文本笔记" else "转为待办清单"
         "reminder" -> "设置提醒"
+        "calendar" -> "添加到日历"
         "unreminder" -> "取消提醒"
         "folder" -> repo.folderName(note.folderId)
             ?.let { "移动到文件夹（当前：$it）" } ?: "移动到文件夹"
@@ -766,6 +768,7 @@ fun EditorScreen(
         "todo" -> (if (note.kind == NoteKind.Todo) MiuixIcons.Symbol.Notes else MiuixIcons.Symbol.Tasks)
             .toImageVector()
         "reminder" -> MiuixIcons.Symbol.Alarm.toImageVector()
+        "calendar" -> MiuixIcons.Symbol.Schedule.toImageVector()
         "unreminder" -> MiuixIcons.Symbol.AlarmMuted.toImageVector()
         "folder" -> MiuixIcons.Symbol.Folder.toImageVector()
         "tag" -> MiuixIcons.Symbol.Bookmark.toImageVector()
@@ -928,6 +931,31 @@ fun EditorScreen(
                 repo.setReminder(noteId, 0L)
                 ReminderScheduler.cancel(context, noteId)
                 showSnackbar("已取消提醒")
+            }
+
+            // 添加到日历：交给系统日历的「新建日程」界面（ACTION_INSERT，不需要日历权限）。
+            // 带上标题 / 正文摘要 / 起始时间（有提醒就用提醒时间，否则明天此刻、一小时时长）。
+            "calendar" -> {
+                val start = if (note.reminderAt > System.currentTimeMillis()) {
+                    note.reminderAt
+                } else {
+                    System.currentTimeMillis() + 24 * 60 * 60 * 1000L
+                }
+                val body = buildString {
+                    val t2 = title.ifBlank { "未命名笔记" }
+                    append(t2).append("\n\n")
+                    append(content.take(2000))
+                }
+                val intent = Intent(Intent.ACTION_INSERT).apply {
+                    setData(android.provider.CalendarContract.Events.CONTENT_URI)
+                    putExtra(android.provider.CalendarContract.Events.TITLE, title.ifBlank { "未命名笔记" })
+                    putExtra(android.provider.CalendarContract.Events.DESCRIPTION, body)
+                    putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
+                    putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, start + 60 * 60 * 1000L)
+                }
+                val ok = runCatching { context.startActivity(intent) }.isSuccess
+                AppLog.info("笔记", if (ok) "已打开系统日历新建日程" else "打开系统日历失败")
+                showSnackbar(if (ok) "已在日历里创建日程" else "这台手机没有可用的日历应用")
             }
 
             "folder" -> showFolderSheet = true
@@ -2701,7 +2729,7 @@ private data class EditorSnapshot(
 internal val editorActionIds = listOf(
     // —— 默认在「笔记操作」面板里 ——
     "star", "table", "draw", "record", "camera", "find", "history",
-    "pdf", "html", "duplicate", "delete", "todo", "reminder", "folder", "tag",
+    "pdf", "html", "duplicate", "delete", "todo", "reminder", "calendar", "folder", "tag",
     // —— 默认在编辑器底栏那几颗 ——
     "style", "pin", "image",
 )
