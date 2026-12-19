@@ -625,23 +625,4 @@ private fun TodoLine(
     }
 }
 
-@Composable
-internal fun TodoTextPreview(text: String, done: Boolean) {
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.main,
-        color = if (done) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.onSurface,
-        textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None,
-    )
-}
 
-@Composable
-internal fun NoteRowClickable(note: Note, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text = note.displayTitle, style = MiuixTheme.textStyles.main)
-        Spacer(Modifier.width(8.dp))
-    }
-}

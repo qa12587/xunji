@@ -476,7 +476,10 @@ tbody tr:nth-child(even) { background:#FBFBFC; }
         // 占位符换回真正的链接：href 用原始 URL（浏览器的地址栏要的是真地址），
         // 显示文本用转义后的（免得用户写的 < & 在页面上被当成标签）
         links.forEachIndexed { index, url ->
-            t = t.replace("@@LINK$index@@", "<a href=\"$url\">${escapeHtml(url)}</a>")
+            // href 也用转义后的地址：& → &amp; 是合法 HTML，浏览器会解析回 &；
+            // 直接写原始 url 则可能因引号而破坏属性
+            val safeUrl = escapeHtml(url)
+            t = t.replace("@@LINK$index@@", "<a href=\"$safeUrl\">$safeUrl</a>")
         }
         return t
     }
@@ -486,6 +489,10 @@ tbody tr:nth-child(even) { background:#FBFBFC; }
         .replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
+        // 引号也要转：URL 会被放进 <a href="..."> 的属性里，
+        // 不转的话用户写的 URL 只要带一个双引号就能「逃出属性」往页面里塞标签。
+        .replace("\"", "&quot;")
+        .replace("'", "&#39;")
 
     fun shareImage(
         context: Context,

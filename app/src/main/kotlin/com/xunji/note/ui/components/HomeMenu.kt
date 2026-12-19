@@ -268,9 +268,3 @@ private fun MenuOption(
     }
 }
 
-@Composable
-private fun MenuDivider() {
-    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) {
-        HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
-    }
-}

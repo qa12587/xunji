@@ -78,13 +78,6 @@ object XunjiMaterial {
     fun valueAt(index: Int): String =
         entries().getOrElse(index.coerceIn(0, entries().lastIndex)) { entries()[0] }.first
 
-    fun glassLevelOf(level: String): GlassMaterialLevel = when (level) {
-        LIQUID -> GlassMaterialLevel.LIQUID
-        BALANCED -> GlassMaterialLevel.FROSTED
-        NONE -> GlassMaterialLevel.NONE
-        else -> GlassMaterialLevel.SOFT
-    }
-
     /** 该档在这台机器上能不能用。 */
     fun levelCapable(level: String): Boolean = when (level) {
         NONE -> true

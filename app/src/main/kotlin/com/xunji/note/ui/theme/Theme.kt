@@ -40,8 +40,6 @@ val selectableKeyColors: List<Pair<String, Color>> = themeKeyColors
 /** keyColorIndex 从 1 起，列表从 0 起。 */
 private fun keyIndexOf(index: Int): Int = (index - 1).coerceIn(0, themeKeyColors.lastIndex)
 
-fun themeKeyColorName(index: Int): String = themeKeyColors[keyIndexOf(index)].first
-
 fun themeKeyColor(index: Int): Color = themeKeyColors[keyIndexOf(index)].second
 
 /** 字号缩放档位范围。 */

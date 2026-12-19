@@ -60,8 +60,3 @@ fun Modifier.xunjiBarSurface(
 }
 
 /** 无材质档下的兜底底色（跟主底栏同一份）。 */
-@Composable
-fun xunjiBarFallbackColor(): Color {
-    val dark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-    return solidContainerColor(dark)
-}

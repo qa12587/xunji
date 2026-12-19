@@ -43,12 +43,6 @@ class NoteStore(baseDir: File) {
     fun saveSettings(settings: AppSettings) =
         writeAtomically(settingsFile, json.encodeToString(AppSettings.serializer(), settings))
 
-    fun exportJson(): String =
-        json.encodeToString(
-            NoteBackupFile.serializer(),
-            NoteBackupFile(notes = loadNotes(), folders = loadFolders()),
-        )
-
     fun importJson(text: String): NoteBackupFile =
         json.decodeFromString(NoteBackupFile.serializer(), text)
 
@@ -63,8 +57,6 @@ class NoteStore(baseDir: File) {
     // ---------- 图片附件 ----------
 
     fun imageFile(name: String): File = File(imagesDir, name)
-
-    fun listImageFiles(): List<File> = imagesDir.listFiles()?.toList().orEmpty()
 
     /** 从相册导入一张图片，返回内部文件名。 */
     fun importImage(open: InputStream, extensionHint: String?): String? = runCatching {
