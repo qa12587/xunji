@@ -138,10 +138,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Checkbox
+import top.yukonga.miuix.kmp.basic.DropdownImpl
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -253,6 +257,8 @@ fun EditorScreen(
     var showBarSheet by remember { mutableStateOf(false) }
     //「笔记操作」面板自己的显示/隐藏/排序（和「底栏按钮」同一套）
     var showMenuSheet by remember { mutableStateOf(false) }
+    // 底栏上哪颗「分组」按钮正开着（插入 / 导出）—— 开着就在按钮上方弹小菜单
+    var openGroup by remember { mutableStateOf<String?>(null) }
     // 标签面板
     var showTagSheet by remember { mutableStateOf(false) }
     var tagInput by remember { mutableStateOf("") }
@@ -1661,14 +1667,25 @@ fun EditorScreen(
 
             // 底栏那排：读「已选中且在显示范围内的前 5 个」（见文件末尾 editorBarVisibleIds）
             val editorBarItems = editorBarVisibleIds(settings)
+            // 底栏不在场时（选了字 / 查找 / 录音）把小菜单也收起来，
+            // 否则工具栏一回来，那个小菜单会自己又冒出来
+            LaunchedEffect(hasSelection, showFind, recording) {
+                if (hasSelection || showFind || recording) openGroup = null
+            }
             // 查找面板和底部工具栏占同一处，查找时让工具栏退场
             if (!hasSelection && !showFind && !recording) {
-                Row(
+                // 包一层 Box：一是给下面那个小菜单当「锚点父节点」（miuix 的定位器按父布局
+                // 的窗口位置定位，空间不够会自动翻到上方 —— 底栏在屏幕最下面，正好往上弹）；
+                // 二是让底栏的落点/材质修饰符只写一次。
+                Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .imePadding()
                         .navigationBarsPadding()
-                        .padding(bottom = 12.dp)
+                        .padding(bottom = 12.dp),
+                ) {
+                Row(
+                    modifier = Modifier
                         // 尺寸与材质都跟主底栏走（见 XunjiBar）
                         .height(XunjiBar.height)
                         .xunjiBarSurface(bodyBackdrop)
@@ -1676,22 +1693,25 @@ fun EditorScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    // 通用渲染：图标 / 标题 / 动作全来自上面那份登记表（面板与底栏同源）
+                    // 通用渲染：图标 / 标题 / 动作全来自上面那份登记表（面板与底栏同源）。
+                    // 分组（插入 / 导出）点一下是弹小菜单，不是直接执行。
                     editorBarItems.forEach { barId ->
+                        val isGroup = barId in editorGroupIds
                         IconButton(
                             onClick = {
                                 haptics.tap()
-                                runAction(barId)
+                                if (isGroup) openGroup = if (openGroup == barId) null else barId
+                                else runAction(barId)
                             },
                             backgroundColor = Color.Transparent,
                             minWidth = 48.dp,
                             minHeight = 48.dp,
                         ) {
                             Icon(
-                                imageVector = actionIcon(barId),
-                                contentDescription = actionLabel(barId),
+                                imageVector = if (isGroup) groupIcon(barId) else actionIcon(barId),
+                                contentDescription = if (isGroup) groupLabel(barId) else actionLabel(barId),
                                 modifier = Modifier.size(22.dp),
-                                tint = if (actionActive(barId)) {
+                                tint = if ((isGroup && openGroup == barId) || (!isGroup && actionActive(barId))) {
                                     MiuixTheme.colorScheme.primary
                                 } else {
                                     MiuixTheme.colorScheme.onSurface
@@ -1699,6 +1719,44 @@ fun EditorScreen(
                             )
                         }
                     }
+                }
+
+                // —— 分组小菜单（小米笔记那颗回形针的用法）——
+                // 白底圆角卡片、左侧图标 + 文字，贴在这颗按钮上方弹出来；
+                // 定位器由 miuix 给（没空间自动翻上方），点空白处按 onDismissRequest 收起。
+                val openAction = editorActionGroups.firstOrNull { it.id == openGroup }
+                OverlayListPopup(
+                    show = openAction != null,
+                    enableWindowDim = false,
+                    onDismissRequest = { openGroup = null },
+                ) {
+                    ListPopupColumn {
+                        val children = openAction?.children.orEmpty()
+                        children.forEachIndexed { index, childId ->
+                            DropdownImpl(
+                                item = DropdownItem(
+                                    text = actionLabel(childId),
+                                    summary = actionSummary(childId),
+                                    icon = { m ->
+                                        Icon(
+                                            imageVector = actionIcon(childId),
+                                            contentDescription = null,
+                                            modifier = m,
+                                        )
+                                    },
+                                ),
+                                optionSize = children.size,
+                                isSelected = false,
+                                index = index,
+                                onSelectedIndexChange = {
+                                    val target = childId
+                                    openGroup = null
+                                    runAction(target)
+                                },
+                            )
+                        }
+                    }
+                }
                 }
             }
 
@@ -1965,10 +2023,12 @@ fun EditorScreen(
                 SettingsCard {
                 // —— 面板内容按「笔记操作」的配置渲染（显示 / 隐藏 / 排序） ——
                 // **互斥**：底栏正显示着的操作，这里就不再出现（同一个操作只在一处）。
-                val barOnEditor = editorBarVisibleIds(settings)
+                // 收进「插入」「导出」两个分组的操作也算在底栏上 —— 它们在分组按钮的小菜单里，
+                // 所以下面用 editorBarItemsOnBar（一级按钮 + 分组里的项）来过滤。
+                val onBar = editorBarItemsOnBar(settings)
                 val menuIds = noteMenuFullOrder(settings)
                     .filter { it !in settings.noteMenuHidden }
-                    .filter { it !in barOnEditor }
+                    .filter { it !in onBar }
                     // 版本历史关掉后入口也一起收起来（点进去只会看到空列表）
                     .filter { it != "history" || settings.revisionEnabled }
                 // 「取消提醒」不进配置列表：它只在设了提醒时才有意义，且要紧跟「设置提醒」
@@ -2079,15 +2139,23 @@ fun EditorScreen(
                 Spacer(Modifier.height(4.dp))
                 ToggleOrderList(
                     items = editorBarManageOrder(settings).map { barId ->
-                        ToggleOrderItem(barId, actionLabel(barId), actionIcon(barId))
+                        // 分组（插入 / 导出）用它的组名与组图标，普通项用操作自己的
+                        val isGroup = barId in editorGroupIds
+                        ToggleOrderItem(
+                            barId,
+                            if (isGroup) groupLabel(barId) else actionLabel(barId),
+                            if (isGroup) groupIcon(barId) else actionIcon(barId),
+                        )
                     },
                     // 「在底栏上」= 选中那几个；没用上的开关就是关的
-                    hidden = editorActionIds.filter { it !in editorBarChosen(settings) },
+                    hidden = editorActionIds.filter { it !in editorBarChosen(settings) } +
+                        editorGroupIds.filter { it !in editorBarChosen(settings) },
                     onToggle = toggleEditorBarItem,
                     onMove = moveEditorBarItem,
                     // 明确写出上限与互斥规则，免得用户以为关掉就没了
-                    hint = "按住上下拖动排序；一排最多显示 $EDITOR_BAR_MAX 个，" +
-                        "多出来的会自动回到「笔记操作」里",
+                    hint = "按住上下拖动排序；一排最多显示 $EDITOR_BAR_MAX 个。" +
+                        "「插入」「导出」是两颗分组按钮，点开是小菜单；" +
+                        "关掉它们，里面的操作会回到「笔记操作」里",
                 )
                 Spacer(Modifier.height(40.dp))
             }
@@ -2481,7 +2549,59 @@ internal val editorActionIds = listOf(
  *
  * 其余操作要用户在「底栏按钮」里手动打开才会进底栏；否则一升级，底栏就会挤满十几个图标。
  */
-private val editorBarDefaultIds = listOf("style", "pin", "image", "tag")
+/**
+ * 分组：**只在编辑器底栏**上出现的一颗按钮，点一下在按钮上方弹出小米那种小菜单
+ * （图标 + 文字的小卡片），把相关操作收进去 —— 这样「笔记操作」就不用摆一长条，
+ * 底栏也能放下更多东西（对照小米笔记：底栏那颗回形针 → 图片 / 拍照 / 音频 / 文档）。
+ *
+ * 组里的项**不参与面板与底栏的单独特配置**：分组开着时它们只在这个小菜单里；
+ * 把分组关掉，它们就各自回到「笔记操作」面板（也能在「底栏按钮」里单独放到底栏）。
+ */
+internal class EditorActionGroup(
+    val id: String,
+    val label: String,
+    val icon: ImageVector,
+    val children: List<String>,
+)
+
+/** 两个分组：图标用登记表里已有的，不额外引新图标。 */
+private val editorActionGroups = listOf(
+    EditorActionGroup(
+        id = "insert",
+        label = "插入",
+        icon = MiuixIcons.Symbol.Add.toImageVector(),
+        children = listOf("image", "camera", "record", "table"),
+    ),
+    EditorActionGroup(
+        id = "export",
+        label = "导出",
+        icon = MiuixIcons.Symbol.Download.toImageVector(),
+        children = listOf("pdf", "html", "duplicate"),
+    ),
+)
+
+internal val editorGroupIds = editorActionGroups.map { it.id }
+
+/** 某个项属于哪个分组（不属于就 null）。 */
+private fun groupOf(id: String): String? =
+    editorActionGroups.firstOrNull { id in it.children }?.id
+
+private fun groupChildren(id: String): List<String> =
+    editorActionGroups.firstOrNull { it.id == id }?.children.orEmpty()
+
+internal fun groupLabel(id: String): String =
+    editorActionGroups.firstOrNull { it.id == id }?.label ?: id
+
+internal fun groupIcon(id: String): ImageVector =
+    editorActionGroups.firstOrNull { it.id == id }?.icon
+        ?: MiuixIcons.Symbol.More.toImageVector()
+
+/**
+ * 底栏按钮的默认阵容：三颗老按钮 + 两个分组（分组正好把
+ * 「图片 / 拍照 / 录音 / 表格」「导出 PDF / HTML / 复制笔记」收进小菜单）。
+ * 老设置里存过的会被去重覆盖（分组开着时组里的项不单独占位置，见 [editorBarChosen]）。
+ */
+private val editorBarDefaultIds = listOf("style", "pin", "tag", "insert", "export")
 
 /**
  * 编辑器底栏最多同时显示几个按钮。
@@ -2497,12 +2617,16 @@ internal fun noteMenuFullOrder(settings: AppSettings): List<String> =
     settings.noteMenuOrder.filter { it in editorActionIds } +
         editorActionIds.filter { it !in settings.noteMenuOrder }
 
-/** 底栏上「选中」的操作（老设置里只存了三颗，`tag` 由这里补上；被隐藏的不算）。 */
-internal fun editorBarChosen(settings: AppSettings): List<String> =
-    (settings.editorBarOrder.filter { it in editorActionIds } +
+/** 底栏上「选中」的操作（老设置里只存了三颗，其余由这里补；被隐藏的不算）。 */
+internal fun editorBarChosen(settings: AppSettings): List<String> {
+    val raw = (settings.editorBarOrder.filter { it in editorActionIds || it in editorGroupIds } +
         editorBarDefaultIds.filter { it !in settings.editorBarOrder })
         .distinct()
         .filterNot { it in settings.editorBarHidden }
+    // 分组开着时，组里的项不单独占位置（它们在那个小菜单里）
+    val groupsOn = raw.filter { it in editorGroupIds }
+    return raw.filterNot { id -> id !in editorGroupIds && groupOf(id) in groupsOn }
+}
 
 /**
  * 底栏**实际显示**的那排（也就是「在底栏上」的最终答案，面板的互斥 filter 用它）。
@@ -2518,17 +2642,46 @@ internal fun editorBarVisibleIds(settings: AppSettings): List<String> {
         .ifEmpty { editorBarDefaultIds.filter { usable(it) }.take(EDITOR_BAR_MAX) }
 }
 
-/** 「底栏按钮」管理列表的顺序：选中的在前，其余候选（含被关掉的）补在后面，方便拖进来。 */
-internal fun editorBarManageOrder(settings: AppSettings): List<String> =
-    editorBarChosen(settings) + editorActionIds.filter { it !in editorBarChosen(settings) }
+/**
+ * 底栏上「占用了位置」的全部 id：一级按钮 + **分组里那些项**。
+ *
+ * 「笔记操作」面板靠它做互斥 —— 放进「插入」「导出」的操作也算已经在底栏上了，
+ * 面板里不该再出现一遍（它们在那颗分组按钮的小菜单里）。
+ */
+internal fun editorBarItemsOnBar(settings: AppSettings): List<String> =
+    editorBarVisibleIds(settings).flatMap { id ->
+        if (id in editorGroupIds) listOf(id) + groupChildren(id) else listOf(id)
+    }
 
-/** 打开 / 关掉某个操作在底栏上的显示。 */
+/**
+ * 「底栏按钮」管理列表的顺序：选中的在前，其余候选补在后面，方便拖进来。
+ *
+ * 候选 = 不在（已开启的）分组里的项 + 两个分组自己 —— 分组开着时组里的项不单独列出，
+ * 想把某一项单独放上底栏，先把那个分组关掉。
+ */
+internal fun editorBarManageOrder(settings: AppSettings): List<String> {
+    val chosen = editorBarChosen(settings)
+    val candidates = editorActionIds.filter { groupOf(it) == null || groupOf(it) !in chosen } +
+        editorGroupIds
+    return chosen.filter { it in candidates } + candidates.filter { it !in chosen }
+}
+
+/** 打开 / 关掉某个操作（或分组）在底栏上的显示。 */
 internal fun editorBarToggle(settings: AppSettings, id: String, on: Boolean): AppSettings {
-    val order = settings.editorBarOrder.filter { it in editorActionIds }.toMutableList()
+    val order = settings.editorBarOrder
+        .filter { it in editorActionIds || it in editorGroupIds }
+        .toMutableList()
     val hidden = settings.editorBarHidden.toMutableList()
     if (on) {
         if (id !in order) order.add(id)
         hidden.remove(id)
+        // 开分组 → 组里的项从底栏撤下（它们的入口是那顆分组按钮的小菜单）；
+        // 开组里的项 → 顺手把分组关掉（同一个操作不摆两处）
+        if (id in editorGroupIds) {
+            order.removeAll(groupChildren(id))
+        } else {
+            groupOf(id)?.let { g -> order.remove(g); if (g !in hidden) hidden.add(g) }
+        }
     } else {
         order.remove(id)
         if (id !in hidden) hidden.add(id)
