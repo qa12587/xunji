@@ -120,6 +120,7 @@ import com.xunji.note.ui.components.XunjiTimePickerDialog
 import com.xunji.note.ui.components.SettingsCard
 import com.xunji.note.ui.components.EmptyHint
 import com.xunji.note.ui.components.XunjiHandwriteIcon
+import com.xunji.note.ui.components.SystemTextToolbarHidden
 import com.xunji.note.ui.components.XunjiTopBarBandHost
 import com.xunji.note.ui.components.rememberBlurProgress
 import com.xunji.note.ui.components.ToggleOrderItem
@@ -154,6 +155,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.Cut
+import top.yukonga.miuix.kmp.icon.symbol.PasteEditPoint
 import top.yukonga.miuix.kmp.icon.symbol.Pause
 import top.yukonga.miuix.kmp.icon.symbol.Read
 import top.yukonga.miuix.kmp.icon.symbol.SelectAll
@@ -1093,117 +1095,124 @@ fun EditorScreen(
                         )
                     }
                 } else {
+
                     // —— 正文（跟随该笔记的样式设置） ——
-                    BasicTextField(
-                        value = contentValue,
-                        onValueChange = { contentValue = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 300.dp)
-                            // 横滑选行：在一行文字上左右滑动 → 整行被选中（继续上下拖 → 逐行扩展），
-                            // 选区一出来，底下的划词浮层就自动浮上来（和一加笔记同一个交互）。
-                            .then(
-                                // 档位在「笔记与提醒 → 笔记编辑器」里：关 / 一行 / 整段
-                                if (settings.swipeLineSelectMode > 0) {
-                                    Modifier.xunjiSwipeLineSelect(
-                                        textState = contentValueState,
-                                        layoutState = bodyTextLayout,
-                                        // 2 = 整段（选中到空行为止），1 = 只选一行
-                                        wholeParagraph = settings.swipeLineSelectMode == 2,
-                                        onBegin = {
-                                            haptics.dragStart()
-                                            if (!bodyFocused.value) {
-                                                // 没焦点时 Compose 不画选区高亮，所以要先要焦点；
-                                                // 但这是「选行」不是「打字」，弹键盘很吵 —— 随后把它收回去。
-                                                bodyFocus.requestFocus()
-                                                scope.launch {
-                                                    delay(80)
-                                                    keyboard?.hide()
+                    // 有选区时屏蔽系统自带的文字选择浮条（剪切/复制/粘贴/全选/朗读）——
+                    // 寻记自己的划词浮层已经浮上来了，系统那条再冒出来会挡正文（用户反馈）。
+                    // 只有光标（没选中）时不屏蔽 —— 那种情况我们那排不出现，得留着系统的「粘贴」。
+                    // （这里就地读选区，不用外层的 hasSelection —— 那个变量在这个作用域里还看不到）
+                    SystemTextToolbarHidden(hidden = !contentValue.selection.collapsed) {
+                        BasicTextField(
+                            value = contentValue,
+                            onValueChange = { contentValue = it },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 300.dp)
+                                // 横滑选行：在一行文字上左右滑动 → 整行被选中（继续上下拖 → 逐行扩展），
+                                // 选区一出来，底下的划词浮层就自动浮上来（和一加笔记同一个交互）。
+                                .then(
+                                    // 档位在「笔记与提醒 → 笔记编辑器」里：关 / 一行 / 整段
+                                    if (settings.swipeLineSelectMode > 0) {
+                                        Modifier.xunjiSwipeLineSelect(
+                                            textState = contentValueState,
+                                            layoutState = bodyTextLayout,
+                                            // 2 = 整段（选中到空行为止），1 = 只选一行
+                                            wholeParagraph = settings.swipeLineSelectMode == 2,
+                                            onBegin = {
+                                                haptics.dragStart()
+                                                if (!bodyFocused.value) {
+                                                    // 没焦点时 Compose 不画选区高亮，所以要先要焦点；
+                                                    // 但这是「选行」不是「打字」，弹键盘很吵 —— 随后把它收回去。
+                                                    bodyFocus.requestFocus()
+                                                    scope.launch {
+                                                        delay(80)
+                                                        keyboard?.hide()
+                                                    }
+                                                }
+                                                // 降噪：这个手势一次会话能触发几十次，以前用 INFO 会把
+                                                // 真正有用的记录挤出去（上次日志 1/8 行都是它）。改成 DEBUG。
+                                                AppLog.debug("划词", "横滑选行")
+                                            },
+                                            onLineStep = { haptics.step() },
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                // 点正文里的链接 → 外部打开。刻意**不消费**事件：
+                                // 光标定位、长按选词、横滑选行都照常，我们只额外看一眼点的是不是链接。
+                                .pointerInput(linkRanges) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        var moved = false
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                            if (!change.pressed) break
+                                            if ((change.position - down.position).getDistance() >
+                                                viewConfiguration.touchSlop
+                                            ) {
+                                                moved = true
+                                            }
+                                        }
+                                        // 只有原地一下才算点击（拖动、选词都不算）
+                                        if (!moved) {
+                                            val layout = bodyTextLayout.value
+                                            if (layout != null && linkRanges.isNotEmpty()) {
+                                                val offset = layout.getOffsetForPosition(down.position)
+                                                linkRanges.firstOrNull { offset in it }?.let { range ->
+                                                    openLink(content.substring(range.first, range.last + 1))
                                                 }
                                             }
-                                            // 降噪：这个手势一次会话能触发几十次，以前用 INFO 会把
-                                            // 真正有用的记录挤出去（上次日志 1/8 行都是它）。改成 DEBUG。
-                                            AppLog.debug("划词", "横滑选行")
-                                        },
-                                        onLineStep = { haptics.step() },
-                                    )
-                                } else {
-                                    Modifier
+                                        }
+                                    }
+                                }
+                                .focusRequester(bodyFocus)
+                                .onFocusChanged { bodyFocused.value = it.isFocused }
+                                // 正文框在窗口里的位置：滚动时会重新回调，所以永远是最新的
+                                .onGloballyPositioned { coords ->
+                                    fieldTopInWindow = coords.localToWindow(Offset.Zero).y
                                 },
-                            )
-                            // 点正文里的链接 → 外部打开。刻意**不消费**事件：
-                            // 光标定位、长按选词、横滑选行都照常，我们只额外看一眼点的是不是链接。
-                            .pointerInput(linkRanges) {
-                                awaitEachGesture {
-                                    val down = awaitFirstDown(requireUnconsumed = false)
-                                    var moved = false
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                        if (!change.pressed) break
-                                        if ((change.position - down.position).getDistance() >
-                                            viewConfiguration.touchSlop
-                                        ) {
-                                            moved = true
-                                        }
-                                    }
-                                    // 只有原地一下才算点击（拖动、选词都不算）
-                                    if (!moved) {
-                                        val layout = bodyTextLayout.value
-                                        if (layout != null && linkRanges.isNotEmpty()) {
-                                            val offset = layout.getOffsetForPosition(down.position)
-                                            linkRanges.firstOrNull { offset in it }?.let { range ->
-                                                openLink(content.substring(range.first, range.last + 1))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            .focusRequester(bodyFocus)
-                            .onFocusChanged { bodyFocused.value = it.isFocused }
-                            // 正文框在窗口里的位置：滚动时会重新回调，所以永远是最新的
-                            .onGloballyPositioned { coords ->
-                                fieldTopInWindow = coords.localToWindow(Offset.Zero).y
+                            // onTextLayout 是 BasicTextField 的参数，不是 Modifier 的扩展
+                            onTextLayout = { bodyTextLayout.value = it },
+                            // 三层样式叠一起（都只改「怎么画」，不改文本、不动选区偏移）：
+                            //  1) Markdown 标记（可关）  2) 正文链接（主题色 + 下划线）  3) 查找命中底色
+                            visualTransformation = if (
+                                markdownRendering ||
+                                linkRanges.isNotEmpty() ||
+                                (showFind && findQuery.isNotEmpty())
+                            ) {
+                                MatchHighlightTransformation(
+                                    ranges = if (showFind) findMatches else emptyList(),
+                                    activeIndex = findCursor,
+                                    normalColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.20f),
+                                    activeColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                    linkRanges = linkRanges,
+                                    linkColor = MiuixTheme.colorScheme.primary,
+                                    markdown = markdownRendering,
+                                    markerColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                    quoteColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    dimColor = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
+                                    baseFontSizeSp = bodyStyle.fontSize.value,
+                                )
+                            } else {
+                                VisualTransformation.None
                             },
-                        // onTextLayout 是 BasicTextField 的参数，不是 Modifier 的扩展
-                        onTextLayout = { bodyTextLayout.value = it },
-                        // 三层样式叠一起（都只改「怎么画」，不改文本、不动选区偏移）：
-                        //  1) Markdown 标记（可关）  2) 正文链接（主题色 + 下划线）  3) 查找命中底色
-                        visualTransformation = if (
-                            markdownRendering ||
-                            linkRanges.isNotEmpty() ||
-                            (showFind && findQuery.isNotEmpty())
-                        ) {
-                            MatchHighlightTransformation(
-                                ranges = if (showFind) findMatches else emptyList(),
-                                activeIndex = findCursor,
-                                normalColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.20f),
-                                activeColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.45f),
-                                linkRanges = linkRanges,
-                                linkColor = MiuixTheme.colorScheme.primary,
-                                markdown = markdownRendering,
-                                markerColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.55f),
-                                quoteColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                dimColor = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
-                                baseFontSizeSp = bodyStyle.fontSize.value,
-                            )
-                        } else {
-                            VisualTransformation.None
-                        },
-                        textStyle = bodyStyle,
-                        cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
-                        decorationBox = { inner ->
-                            Box {
-                                inner()
-                                if (content.isEmpty()) {
-                                    Text(
-                                        text = "开始书写",
-                                        style = bodyStyle.copy(color = placeholderColor),
-                                    )
+                            textStyle = bodyStyle,
+                            cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
+                            decorationBox = { inner ->
+                                Box {
+                                    inner()
+                                    if (content.isEmpty()) {
+                                        Text(
+                                            text = "开始书写",
+                                            style = bodyStyle.copy(color = placeholderColor),
+                                        )
+                                    }
                                 }
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
                 }
 
                 // —— 录音附件 ——
@@ -1331,6 +1340,18 @@ fun EditorScreen(
             fun copySelectionToClipboard() {
                 val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 manager?.setPrimaryClip(ClipData.newPlainText("寻记", selectedText))
+            }
+            /** 粘贴：把剪贴板文本插进选区（有选区就替换掉），光标落在插入内容之后。 */
+            fun pasteFromClipboard() {
+                val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                val text = manager?.primaryClip?.takeIf { it.itemCount > 0 }
+                    ?.getItemAt(0)?.text?.toString()
+                if (text.isNullOrEmpty()) {
+                    showSnackbar("剪贴板是空的")
+                    return
+                }
+                replaceSelectionAt(selStart, selEnd, text)
+                AppLog.info("划词", "粘贴 ${text.length} 字｜替换 $selStart..$selEnd")
             }
             // 选中内容 → 另存一张待办清单（原笔记不动，免得手一滑把正文删了）
             fun selectionToTodoList() {
@@ -1575,6 +1596,7 @@ fun EditorScreen(
                                         replaceSelectionAt(selStart, selEnd, "")
                                         showSnackbar("已剪切")
                                     }
+                                    "paste" -> pasteFromClipboard()
                                     "selectAll" -> contentValue = contentValue.copy(selection = TextRange(0, editingText.length))
                                     "format" -> {
                                         formatMode = true
@@ -2775,7 +2797,7 @@ internal fun noteMenuMove(settings: AppSettings, id: String, delta: Int): AppSet
 // 主排：图标 + 小字（和一加那排一个用法）
 // internal：设置页的「划词浮层按钮」也要用同一份名单来渲染开关列表
 internal val selectionBarIds =
-    listOf("copy", "cut", "selectAll", "format", "todo", "speak", "share", "delete")
+    listOf("copy", "cut", "paste", "selectAll", "format", "todo", "speak", "share", "delete")
 
 // 「格式」排：纯文字（正文是纯文本，格式就是往文字里写 Markdown 标记）
 private val formatBarIds = listOf("heading", "bold", "italic", "strike", "list", "quote", "back")
@@ -2827,6 +2849,7 @@ private fun SelectionBarButton(
 internal fun selectionBarLabel(id: String): String = when (id) {
     "copy" -> "复制"
     "cut" -> "剪切"
+    "paste" -> "粘贴"
     "selectAll" -> "全选"
     "format" -> "格式"
     "todo" -> "待办"
@@ -2846,6 +2869,7 @@ internal fun selectionBarLabel(id: String): String = when (id) {
 internal fun selectionBarIcon(id: String, speaking: Boolean): ImageVector? = when (id) {
     "copy" -> MiuixIcons.Symbol.Copy.toImageVector()
     "cut" -> MiuixIcons.Symbol.Cut.toImageVector()
+    "paste" -> MiuixIcons.Symbol.PasteEditPoint.toImageVector()
     "selectAll" -> MiuixIcons.Symbol.SelectAll.toImageVector()
     "format" -> MiuixIcons.Symbol.EditSubtitle.toImageVector()
     "todo" -> MiuixIcons.Symbol.Tasks.toImageVector()

@@ -167,7 +167,7 @@ data class AppSettings(
     // 划词浮层的按钮：顺序与逐个隐藏
     // （id: copy / cut / selectAll / format / todo / speak / share / delete）
     val selectionBarOrder: List<String> =
-        listOf("copy", "cut", "selectAll", "format", "todo", "speak", "share", "delete"),
+        listOf("copy", "cut", "paste", "selectAll", "format", "todo", "speak", "share", "delete"),
     val selectionBarHidden: List<String> = emptyList(),
     // 设置页分组顺序：0 内容与外观 / 1 数据与备份 / 2 其他
     val groupOrder: List<Int> = listOf(0, 1, 2),
