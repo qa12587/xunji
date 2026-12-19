@@ -19,9 +19,11 @@ class XunjiApplication : Application() {
         // —— 材质保底。三个顺序点都不能动，动一个兜底就失效 ——
         // 1) 先读「上次是否走完首帧」，再立刻把标记写下去（同步落盘）。
         //    必须写在任何可能崩溃的代码之前：原生层 abort 时，异步写盘根本来不及落。
-        val lastCrashed = StartupGuard.lastBootCrashed(this)
+        // 「打不开」（首帧都没到）或「探测把进程整死」——两种都算一次启动异常
+        val lastCrashed = StartupGuard.lastBootCrashed(this) ||
+            StartupGuard.lastProbeCrashed(this)
         if (lastCrashed) {
-            // 上次没走完首帧：计入连续失败（不是「立即降级」，见下面第 2 步）
+            // 上次「打不开」或「探测时被整死」：计入连续失败（不是「立即降级」，见下面第 2 步）
             StartupGuard.bumpFailureStreak(this)
         }
         val crashStreak = StartupGuard.crashStreak(this)
@@ -35,7 +37,11 @@ class XunjiApplication : Application() {
         // 用户还得手动去外观页重新选一次材质。而真正的原生 abort 几乎必然**连着**发生，
         // 所以改成「连两次才降级」既能挡住误判，又抓得住真崩溃。
         if (lastCrashed) {
-            val reason = "上次启动没走完首帧（上次走到：${StartupGuard.lastStage(this)}）"
+            val reason = if (StartupGuard.lastProbeCrashed(this)) {
+                "上次在着色器探测时被整死"
+            } else {
+                "上次启动没走完首帧（上次走到：${StartupGuard.lastStage(this)}）"
+            }
             // 报告照旧记原因，但**首帧之后**才落盘（见 StartupGuard.pendingCrashReport）
             StartupGuard.pendingCrashReport(
                 this,

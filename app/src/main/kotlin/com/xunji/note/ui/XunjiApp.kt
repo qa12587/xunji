@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.xunji.note.data.AppGraph
 import com.xunji.note.data.AppLog
+import com.xunji.note.ui.material.GlassSafety
 import com.xunji.note.util.AutoBackupScheduler
 import com.xunji.note.data.BackupManager
 import com.xunji.note.ui.about.AboutScreen
@@ -118,6 +119,12 @@ fun XunjiApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    // —— 材质安全模式：必须让用户看见、并且一键能恢复 ——
+    // 日志里的症状：连续两次启动异常 → 材质被关 → 界面变成纯色，
+    // 而恢复入口只在「外观与主题 → 应用材质效果」里，用户根本不知道。
+    // 所以启动时若处于安全模式，弹一次说明 + 提供「恢复材质」。
+    var showSafeModeNotice by remember { mutableStateOf(GlassSafety.safeMode) }
+
     val showSnackbar: (String) -> Unit = remember(scope) {
         { message ->
             // 提示时长缩短：默认 Short 是 4 秒，这里统一 1.8 秒
@@ -238,6 +245,31 @@ fun XunjiApp() {
             val clip = ClipboardWatch.read(context)
             if (!clip.isNullOrBlank() && !ClipboardWatch.alreadyHandled(context, clip)) {
                 clipCandidate = clip
+            }
+        }
+
+        if (showSafeModeNotice) {
+            XunjiDialog(
+                show = true,
+                title = "上次启动异常，材质已临时关闭",
+                summary = "为免再崩，这次先用纯色界面（更稳）。" +
+                    "如果你是手动重启、或系统把后台杀了，可以直接恢复。",
+                onDismissRequest = { showSafeModeNotice = false },
+            ) {
+                ConfirmButtons(
+                    confirmText = "恢复材质",
+                    cancelText = "先这样",
+                    onConfirm = {
+                        GlassSafety.retryProbe()
+                        AppLog.info("材质", "用户在安全模式提示里点了「恢复材质」")
+                        showSafeModeNotice = false
+                        showSnackbar("已恢复材质")
+                    },
+                    onCancel = {
+                        AppLog.info("材质", "用户在安全模式提示里选择「先这样」")
+                        showSafeModeNotice = false
+                    },
+                )
             }
         }
 

@@ -37,12 +37,33 @@ object StartupGuard {
     private const val KEY_UI_STARTED = "ui_started"
     /** 待写的「启动失败报告」原因（首帧之后再落盘，见 [pendingCrashReport]）。 */
     private const val KEY_PENDING_REPORT = "pending_report"
+    /**
+     * 「正在做着色器探测」标记（首帧之后置上、探测完摘掉）。
+     *
+     * 为什么要单开一个而不是继续用 [KEY_BOOTING]：
+     * 原来标记一直握到「探测完成」才清，于是**首帧之后**的任何死法
+     * （被系统回收、后台被杀、用户划掉）都被算成「启动没走完首帧」——
+     * 2026-12-20 04:18 那次就是这么被算进去的（已过首帧、已探测、之后才死）。
+     * 拆开以后：
+     *  · [KEY_BOOTING] 管「打不开」——首帧到了就清；
+     *  · 本标记管「探测把进程整死」——只在探测那几百毫秒内握着。
+     */
+    private const val KEY_PROBING = "probing"
 
     /** Application.onCreate 完整跑完时记下的那一步，用来区分「死在 Application 里」和「正常起完的后台进程」。 */
     const val STAGE_APP_READY = "Application.onCreate 完成"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** 上次的着色器探测有没有把进程整死（标记还在 = 探测没走完）。 */
+    fun lastProbeCrashed(context: Context): Boolean =
+        runCatching { prefs(context).getBoolean(KEY_PROBING, false) }.getOrDefault(false)
+
+    /** 首帧出来、准备探测：置上「探测中」标记（同步落盘）。 */
+    fun markProbing(context: Context) {
+        runCatching { prefs(context).edit().putBoolean(KEY_PROBING, true).commit() }
+    }
 
     /** 上次启动是不是「真的崩了」（详见类注释里的判据）。 */
     fun lastBootCrashed(context: Context): Boolean = runCatching {
@@ -99,11 +120,23 @@ object StartupGuard {
         runCatching { prefs(context).edit().putBoolean(KEY_UI_STARTED, true).commit() }
     }
 
+    /**
+     * 首帧到了（但着色器探测还没做）。
+     *
+     * 只摘「打不开」那个标记 —— 这一刻起，后面再死（被系统回收、后台被杀、用户划掉）
+     * 都不该算成「启动异常」，更不该因此关掉用户的材质。
+     * 探测期由 [markProbing] 单独负责。
+     */
+    fun firstFrameReached(context: Context) {
+        runCatching { prefs(context).edit().putBoolean(KEY_BOOTING, false).commit() }
+    }
+
     /** 首帧已经出来了：清标记 + 清零连续崩溃计数。 */
     fun markBooted(context: Context) {
         runCatching {
             prefs(context).edit()
                 .putBoolean(KEY_BOOTING, false)
+                .putBoolean(KEY_PROBING, false)
                 .putInt(KEY_CRASHES, 0)
                 .commit()
         }

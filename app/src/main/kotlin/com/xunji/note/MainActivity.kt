@@ -124,6 +124,10 @@ class MainActivity : FragmentActivity() {
                 // 探测若把进程整死（AGSL 在部分 ROM/驱动上是原生 abort，try/catch 拦不住），
                 // 标记就留着了，下次启动自动进材质安全模式，绝不会卡在「一开就闪退」。
                 AppLog.debug("材质", "开始着色器探测（首帧已出）")
+                // 首帧已经出来了 → 「打不开」这个判据可以摘掉了；
+                // 接下来只握一个「探测中」标记（探测把进程整死才算异常）
+                StartupGuard.firstFrameReached(this@MainActivity)
+                StartupGuard.markProbing(this@MainActivity)
                 runCatching { GlassSafety.probe() }
                 AppLog.debug(
                     "材质",
