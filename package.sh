@@ -39,6 +39,24 @@ esac
 
 cd "$ROOT"
 
+# —— [0/3] 打包前日志体检 ——
+# 把设备上「能读到的」日志扫一遍：崩溃 / 启动失败、ERROR、绘制异常、备份与分享对账。
+# 看的是**设备上正在跑的那个包**的账，用来避免把「已经修过的问题」当成新问题发出去。
+# 只提示、不阻断打包（跳过：`SCAN=0 sh package.sh`）。
+if [ "${SCAN:-1}" = "1" ] && [ -f "$ROOT/tools/scan_log.py" ]; then
+    echo "==> [0/3] 打包前日志体检（tools/scan_log.py；连历史导出：加 --all；跳过：SCAN=0）"
+    if command -v python3 >/dev/null 2>&1; then
+        if python3 "$ROOT/tools/scan_log.py"; then
+            echo "     体检结果：无 ERROR / 无真崩溃"
+        else
+            echo "     ⚠️ 体检扫到 ERROR 或真崩溃（见上）—— 打包继续，但先确认是不是旧包的账"
+        fi
+    else
+        echo "     跳过：没有 python3"
+    fi
+    echo
+fi
+
 echo "==> [1/3] 构建 $TASK"
 "$GRADLE_BIN" --no-daemon --console=plain \
     -Pandroid.aapt2FromMavenOverride="$AAPT2_OVERRIDE" \
