@@ -229,9 +229,6 @@ data class AppSettings(
     // 划词浮层的位置：false = 贴屏幕底部（默认，跟一加笔记一样），
     // true = 浮在选中那段文字的上方（跟着选区走）
     val selectionBarFollowSelection: Boolean = false,
-    // 帧率记录：默认关。它靠 Choreographer 的帧回调持续取样，等于一直挂着一次
-    // 「请求下一帧」，界面静止时也不让系统彻底闲下来（费电）。只在排查卡顿时才需要开。
-    val fpsLogEnabled: Boolean = false,
     // 正文的 Markdown 渲染：把 `**粗**`、`## 标题`、`- 列表` 这些标记「画」成样式。
     // 正文本身仍然是纯文本（Markdown 导出/导入、查找替换都不受影响），只影响观感。
     val markdownRendering: Boolean = true,

@@ -79,7 +79,6 @@ import com.xunji.note.ui.tags.TagsManageScreen
 import com.xunji.note.ui.tags.TagsScreen
 import com.xunji.note.ui.theme.XunjiTheme
 import com.xunji.note.ui.trash.TrashScreen
-import com.xunji.note.util.FpsLogger
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
@@ -308,13 +307,6 @@ fun XunjiApp() {
             XunjiWidget.update(context)
         }
 
-        // 帧率日志：低于 45fps 才记一条，顺便带上是哪个页面
-        // 帧率记录默认关（设置 → 综合功能 → 界面 里可开）；开的时候才挂帧回调
-        FpsLogger(
-            pageName = pageLabel(backStack.lastOrNull() as? Route ?: Route.Notes),
-            enabled = settings.fpsLogEnabled,
-        )
-
         val showBottomBar = !multiSelectActive.value && !overlayActive.value &&
             shownBarItems.isNotEmpty() && (
             current is Route.Notes ||
@@ -530,29 +522,4 @@ private fun tabRouteIndex(route: Route): Int =
 
 private fun isTabRoute(route: Route): Boolean = tabRouteIndex(route) >= 0
 
-/** 页面名，只给帧率日志用。 */
-private fun pageLabel(route: Route): String = when (route) {
-    is Route.Notes -> "笔记"
-    is Route.Todos -> "待办"
-    is Route.Starred -> "收藏"
-    is Route.Settings -> "设置"
-    is Route.Editor -> "编辑器"
-    is Route.NoteHistory -> "版本历史"
-    is Route.Trash -> "回收站"
-    is Route.Search -> "搜索"
-    is Route.Appearance -> "外观"
-    is Route.NotePrefs -> "笔记与提醒"
-    is Route.Timeline -> "时间轴"
-    is Route.CloudBackup -> "云备份"
-    is Route.Tags -> "标签"
-    is Route.TagsManage -> "标签管理"
-    is Route.Folders -> "文件夹"
-    is Route.Stats -> "数据统计"
-    is Route.Logs -> "运行日志"
-    is Route.About -> "关于"
-    is Route.ListSettings -> "列表设置"
-    is Route.Misc -> "综合功能"
-    is Route.TagNotes -> "标签笔记"
-    is Route.FolderNotes -> "文件夹笔记"
-    else -> "其他"
-}
+

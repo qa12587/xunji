@@ -1101,7 +1101,9 @@ fun EditorScreen(
                     // 寻记自己的划词浮层已经浮上来了，系统那条再冒出来会挡正文（用户反馈）。
                     // 只有光标（没选中）时不屏蔽 —— 那种情况我们那排不出现，得留着系统的「粘贴」。
                     // （这里就地读选区，不用外层的 hasSelection —— 那个变量在这个作用域里还看不到）
-                    SystemTextToolbarHidden(hidden = !contentValue.selection.collapsed) {
+                    // 传的是 lambda：屏蔽与否在「浮条要弹出来的那一刻」才判读，
+                    // 因为 BasicTextField 会把 toolbar 实例缓存住，换实例来不及（见组件里的说明）。
+                    SystemTextToolbarHidden(blocked = { !contentValueState.value.selection.collapsed }) {
                         BasicTextField(
                             value = contentValue,
                             onValueChange = { contentValue = it },

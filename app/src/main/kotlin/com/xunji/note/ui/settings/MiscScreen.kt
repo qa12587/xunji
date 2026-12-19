@@ -197,23 +197,6 @@ fun MiscScreen(
                 )
             }
 
-            SmallTitle("界面")
-            SettingsCard {
-                // 帧率记录：排查卡顿时才需要，平时关着省电（它会一直挂帧回调）
-                SwitchPreference(
-                    checked = settings.fpsLogEnabled,
-                    onCheckedChange = { on ->
-                        repo.updateSettings { s -> s.copy(fpsLogEnabled = on) }
-                        AppLog.info("性能", if (on) "帧率记录：已开启" else "帧率记录：已关闭")
-                    },
-                    title = "记录帧率",
-                    summary = smallHint(
-                        settings,
-                        "排查卡顿时打开；低于 45fps 才记一条（平时关着更省电）",
-                    ),
-                )
-            }
-
             SettingsCard {
                 // 导入放上面：先补数据（迁移）再做导出，顺序上更自然
                 SettingsTileRow(
