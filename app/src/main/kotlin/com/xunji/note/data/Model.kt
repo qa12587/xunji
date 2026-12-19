@@ -21,6 +21,9 @@ data class Note(
     val title: String = "",
     val content: String = "",
     val images: List<String> = emptyList(),
+    // 录音附件（内部文件名，存在 files/xunji/audios/ 下）。
+    // 和图片一样是「附在笔记上的文件」，只记名字不记内容。
+    val audios: List<String> = emptyList(),
     val kind: NoteKind = NoteKind.Text,
     val todos: List<TodoItem> = emptyList(),
     val tags: List<String> = emptyList(),

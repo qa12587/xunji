@@ -187,6 +187,22 @@ fun createNote(kind: NoteKind = NoteKind.Text, title: String = "", content: Stri
     private val _fonts = MutableStateFlow<List<String>>(emptyList())
     val fonts: StateFlow<List<String>> = _fonts.asStateFlow()
 
+    // ---------- 录音附件 ----------
+
+    fun audioFile(name: String): File = store.audioFile(name)
+
+    fun importAudio(source: File, extensionHint: String? = "m4a"): String? =
+        store.importAudio(source, extensionHint)
+
+    fun addAudioToNote(noteId: String?, name: String) =
+        updateNote(noteId) { it.copy(audios = it.audios + name, updatedAt = System.currentTimeMillis()) }
+
+    fun removeAudioFromNote(noteId: String?, name: String) {
+        updateNote(noteId) { it.copy(audios = it.audios - name) }
+        // 从笔记里摘掉后顺手把文件也删了（附件目录没有别的引用方）
+        store.deleteAudio(name)
+    }
+
     fun refreshFonts() {
         _fonts.value = store.listFonts()
     }

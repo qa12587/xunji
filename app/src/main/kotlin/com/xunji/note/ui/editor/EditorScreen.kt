@@ -156,6 +156,7 @@ import top.yukonga.miuix.kmp.icon.symbol.EditSubtitle
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Menu
 import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.Mic
 import top.yukonga.miuix.kmp.icon.symbol.Notes
 import top.yukonga.miuix.kmp.icon.symbol.Tasks
 import top.yukonga.miuix.kmp.icon.symbol.Ok
@@ -175,6 +176,13 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xunji.note.ui.components.XunjiBottomSheet
 import com.xunji.note.ui.components.XunjiDialog
+import com.xunji.note.util.AudioRecorder
+import com.xunji.note.util.MAX_RECORD_MS
+import com.xunji.note.ui.components.NoteAudioRow
+import com.xunji.note.ui.components.DrawingBoardDialog
+import androidx.core.content.ContextCompat
+import androidx.compose.foundation.shape.CircleShape
+import com.xunji.note.ui.components.formatMs
 import com.xunji.note.ui.components.XunjiBar
 import com.xunji.note.ui.components.XunjiPage
 import com.xunji.note.ui.components.xunjiBarSurface
@@ -403,6 +411,90 @@ fun EditorScreen(
         repo.updateNote(noteId) { it.copy(title = title, content = content, todos = todos) }
         savedAt = System.currentTimeMillis()
         if (changed) repo.maybePushRevision(noteId)
+    }
+
+    // —— 手绘板 ——
+    var showDrawing by remember(noteId) { mutableStateOf(false) }
+    // 画完把位图写进图片附件：复用现有图片链路，备份与导出都会跟着走
+    fun saveDrawing(bitmap: android.graphics.Bitmap) {
+        scope.launch {
+            val name = "draw-${System.currentTimeMillis()}.png"
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = java.io.ByteArrayOutputStream().use { out ->
+                        bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                        out.toByteArray()
+                    }
+                    repo.writeImageFile(name, bytes)
+                }.getOrDefault(false)
+            }
+            bitmap.recycle()
+            if (ok) {
+                repo.addImageToNote(noteId, name)
+                showSnackbar("手绘已插入")
+            } else {
+                showSnackbar("手绘保存失败")
+            }
+        }
+    }
+
+    // —— 录音附件 ——
+    // 录音器：MediaRecorder 封装，录到 cache 再搬进笔记附件（见 util/AudioRecorder.kt）
+    val recorder = remember(noteId) { AudioRecorder(context) }
+    var recording by remember(noteId) { mutableStateOf(false) }
+    var recordSeconds by remember(noteId) { mutableIntStateOf(0) }
+
+    fun startRecording() {
+        val file = recorder.start()
+        if (file == null) {
+            showSnackbar("录音没能启动（可能是麦克风被占用）")
+            return
+        }
+        recording = true
+    }
+
+    fun stopRecordingAndAttach() {
+        if (!recording) return
+        recording = false
+        val seconds = recordSeconds
+        val file = recorder.stop()
+        if (file == null) {
+            showSnackbar("录音失败")
+            return
+        }
+        scope.launch {
+            val name = withContext(Dispatchers.IO) { repo.importAudio(file) }
+            file.delete()
+            if (name != null) {
+                repo.addAudioToNote(noteId, name)
+                showSnackbar("录音已保存（${seconds}s）")
+            } else {
+                showSnackbar("录音保存失败")
+            }
+        }
+    }
+
+    // 录音权限：只在用户第一次点「录音」时才申请（不在进编辑器时打扰）
+    val recordPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            startRecording()
+        } else {
+            showSnackbar("没有麦克风权限，录不了音")
+        }
+    }
+
+    // 录音计时；同时兼「超时保险丝」：到上限自动停下并保存
+    LaunchedEffect(recording) {
+        recordSeconds = 0
+        while (recording) {
+            delay(1000)
+            recordSeconds += 1
+            if (recordSeconds * 1000L >= MAX_RECORD_MS) {
+                stopRecordingAndAttach()
+            }
+        }
     }
 
     // —— 正文的 Markdown 渲染 ——
@@ -831,6 +923,22 @@ fun EditorScreen(
                     )
                 }
 
+                // —— 录音附件 ——
+                if (note.audios.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        note.audios.forEach { name ->
+                            NoteAudioRow(
+                                file = repo.audioFile(name),
+                                onDelete = {
+                                    repo.removeAudioFromNote(noteId, name)
+                                    showSnackbar("已删除录音")
+                                },
+                            )
+                        }
+                    }
+                }
+
                 // —— 已插入的图片 ——
                 if (note.images.isNotEmpty()) {
                     Spacer(Modifier.height(16.dp))
@@ -1021,7 +1129,48 @@ fun EditorScreen(
                 }
             }
 
-            if (hasSelection && !showFind) {
+            // 录音中：底部浮出一条「正在录音 + 时长 + 停止」，把其它浮层让开
+            if (recording) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .imePadding()
+                        .navigationBarsPadding()
+                        .padding(bottom = 12.dp)
+                        .height(XunjiBar.height)
+                        .xunjiBarSurface(bodyBackdrop)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(MiuixTheme.colorScheme.error),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "正在录音 ${formatMs(recordSeconds * 1000)}",
+                        style = MiuixTheme.textStyles.main,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "停止",
+                        style = MiuixTheme.textStyles.main,
+                        color = MiuixTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                haptics.tap()
+                                stopRecordingAndAttach()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
+            if (hasSelection && !showFind && !recording) {
                 // —— 浮层位置 ——
                 // 贴底档：跟底部工具栏同一处（默认）。
                 // 跟随档：算出「选中那段文字顶部」在内容里的坐标，绘制期再减去滚动差值 →
@@ -1594,6 +1743,43 @@ fun EditorScreen(
                     },
                 )
                 BasicComponent(
+                    title = "手绘涂鸦",
+                    startAction = {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.EditSubtitle.toImageVector(),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = {
+                        showSheet = false
+                        showDrawing = true
+                    },
+                )
+                BasicComponent(
+                    title = "录音",
+                    summary = if (note.audios.isEmpty()) null else "已有 ${note.audios.size} 段录音",
+                    startAction = {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.Mic.toImageVector(),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = {
+                        showSheet = false
+                        if (ContextCompat.checkSelfPermission(
+                                context,
+                                android.Manifest.permission.RECORD_AUDIO,
+                            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                        ) {
+                            startRecording()
+                        } else {
+                            recordPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                )
+                BasicComponent(
                     title = "拍照插入图片",
                     startAction = {
                         Icon(
@@ -1664,6 +1850,33 @@ fun EditorScreen(
                         // 导出完顺口报一下存到了哪，省得用户去翻文件夹找
                         if (name != null) {
                             showSnackbar("已导出到 Download/xunji-pdf/$name")
+                        } else {
+                            showSnackbar("导出失败")
+                        }
+                    },
+                )
+                BasicComponent(
+                    title = "导出为 HTML",
+                    startAction = {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.Download.toImageVector(),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = {
+                        showSheet = false
+                        val name = NoteShare.exportHtml(
+                            context = context,
+                            title = title,
+                            content = content,
+                            todos = todos,
+                            tags = note.tags,
+                            isTodo = note.kind == NoteKind.Todo,
+                            imageCount = note.images.size,
+                        )
+                        if (name != null) {
+                            showSnackbar("已导出到 Download/xunji-html/$name")
                         } else {
                             showSnackbar("导出失败")
                         }
@@ -2037,6 +2250,17 @@ fun EditorScreen(
                 }
             },
         )
+
+        // —— 手绘板 ——
+        if (showDrawing) {
+            DrawingBoardDialog(
+                onDismiss = { showDrawing = false },
+                onDone = { bitmap ->
+                    showDrawing = false
+                    saveDrawing(bitmap)
+                },
+            )
+        }
 
         // —— 朗读不可用时的指引 ——
         // 本机没装 TTS 引擎时，唯一出路是去系统里装一个（小米的「文字转语音」多半被精简了）。

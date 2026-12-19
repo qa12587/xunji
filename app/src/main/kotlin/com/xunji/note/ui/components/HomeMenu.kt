@@ -92,10 +92,23 @@ fun HomeMenu(
                 icon = MiuixIcons.Symbol.GridView.toImageVector(),
                 title = "切换视图",
                 // 当前值是「数据/状态」，不跟小字开关走（藏了就看不出现在是哪种视图）
-                summary = if (settings.listMode == 0) "网格视图" else "列表视图",
+                summary = when (settings.listMode) {
+                    0 -> "网格视图"
+                    2 -> "画廊视图"
+                    else -> "列表视图"
+                },
                 arrow = MenuArrow.Forward,
                 onClick = {
-                    onUpdate { it.copy(listMode = if (it.listMode == 0) 1 else 0) }
+                    // 三档循环：列表 → 网格 → 画廊 → 列表
+                    onUpdate {
+                        it.copy(
+                            listMode = when (it.listMode) {
+                                1 -> 0
+                                0 -> 2
+                                else -> 1
+                            },
+                        )
+                    }
                     onDismiss()
                 },
             )

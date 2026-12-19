@@ -102,6 +102,142 @@ fun LazyListScope.noteListItems(
     item(key = "footer_space") { Spacer(Modifier.height(170.dp)) }
 }
 
+/** 画廊模式：一行一张宽卡（有图铺图、无图多显示几行正文）。 */
+fun LazyListScope.noteGalleryItems(
+    notes: List<Note>,
+    settings: AppSettings,
+    selection: Set<String>,
+    onClick: (Note) -> Unit,
+    onLongClick: (Note) -> Unit,
+    emptyHint: String = "点右下角的 + 写下第一条寻记",
+    onReorder: ((List<String>) -> Unit)? = null,
+    highlight: String = "",
+    onMoveNote: ((Note) -> Unit)? = null,
+    onDeleteNote: ((Note) -> Unit)? = null,
+) {
+    if (notes.isEmpty()) {
+        item(key = "gallery_empty") { EmptyHint(emptyHint) }
+        return
+    }
+    val pinned = notes.filter { it.pinned }
+    val rest = notes.filterNot { it.pinned }
+    val allIds = notes.map { it.id }
+
+    if (pinned.isNotEmpty()) {
+        item(key = "gallery_header_pinned") { GroupTitle("置顶") }
+        items(items = pinned, key = { it.id }) { note ->
+            GalleryRow(
+                note = note,
+                settings = settings,
+                selection = selection,
+                highlight = highlight,
+                onOpen = { onClick(note) },
+                onLongPress = { onLongClick(note) },
+                dragModifier = dragHandle(note.id, allIds, selection.isNotEmpty(), onReorder),
+                showDragHandle = onReorder != null && selection.isNotEmpty(),
+                onMove = onMoveNote,
+                onDelete = onDeleteNote,
+            )
+        }
+    }
+
+    val groups: Map<String?, List<Note>> = if (settings.sortMode == 3) {
+        mapOf(null to rest)
+    } else {
+        rest.groupBy { formatGroupTitle(if (settings.sortMode == 0) it.createdAt else it.updatedAt) }
+    }
+    groups.forEach { (title, list) ->
+        if (title != null) item(key = "gallery_header_$title") { GroupTitle(title) }
+        items(items = list, key = { it.id }) { note ->
+            GalleryRow(
+                note = note,
+                settings = settings,
+                selection = selection,
+                highlight = highlight,
+                onOpen = { onClick(note) },
+                onLongPress = { onLongClick(note) },
+                dragModifier = dragHandle(note.id, allIds, selection.isNotEmpty(), onReorder),
+                showDragHandle = onReorder != null && selection.isNotEmpty(),
+                onMove = onMoveNote,
+                onDelete = onDeleteNote,
+            )
+        }
+    }
+
+    item(key = "gallery_footer_space") { Spacer(Modifier.height(170.dp)) }
+}
+
+/** 画廊里的一行：外面套一层左滑（和列表视图同一套）。 */
+@Composable
+private fun GalleryRow(
+    note: Note,
+    settings: AppSettings,
+    selection: Set<String>,
+    highlight: String,
+    onOpen: () -> Unit,
+    onLongPress: () -> Unit,
+    dragModifier: Modifier,
+    showDragHandle: Boolean,
+    onMove: ((Note) -> Unit)?,
+    onDelete: ((Note) -> Unit)?,
+) {
+    val selected = note.id in selection
+    var revealed by remember(note.id) { mutableStateOf(false) }
+    val actionsEnabled = !selected && selection.isEmpty() && (onMove != null || onDelete != null)
+    // 外边距由 NoteGalleryCard 自带（和 NoteCard 同口径），这里不要再加一层，
+    // 否则左滑按钮的缩进会和卡片对不齐。
+
+    if (!actionsEnabled) {
+        NoteGalleryCard(
+            note = note,
+            settings = settings,
+            selected = selected,
+            onClick = onOpen,
+            onLongClick = onLongPress,
+            dragModifier = dragModifier,
+            showDragHandle = showDragHandle,
+        )
+        return
+    }
+
+    SwipeRevealRow(
+        revealed = revealed,
+        onRevealedChange = { revealed = it },
+        actions = buildList {
+            onMove?.let { callback ->
+                add(
+                    SwipeAction(
+                        label = "移动",
+                        color = MiuixTheme.colorScheme.primary,
+                        icon = MiuixIcons.Symbol.MoveFile.toImageVector(),
+                        onClick = { callback(note) },
+                    ),
+                )
+            }
+            onDelete?.let { callback ->
+                add(
+                    SwipeAction(
+                        label = "删除",
+                        color = MiuixTheme.colorScheme.error,
+                        icon = MiuixIcons.Symbol.Delete.toImageVector(),
+                        onClick = { callback(note) },
+                    ),
+                )
+            }
+        },
+    ) {
+        NoteGalleryCard(
+            note = note,
+            settings = settings,
+            selected = selected,
+            onClick = { if (revealed) revealed = false else onOpen() },
+            onLongClick = onLongPress,
+            dragModifier = dragModifier,
+            showDragHandle = showDragHandle,
+        )
+    }
+}
+
 /** 宫格模式：两列等宽小卡片（拖动时整行一起走）。 */
 fun LazyListScope.noteGridItems(
     notes: List<Note>,

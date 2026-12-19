@@ -25,6 +25,7 @@ class BackupManager(private val context: Context, private val repo: NoteReposito
         private const val REMOTE_PREFIX = "xunji-"
         private const val IMAGES_PREFIX = "images/"
         private const val FONTS_PREFIX = "fonts/"
+        private const val AUDIOS_PREFIX = "audios/"
     }
 
     private fun stamp(): String =
@@ -38,6 +39,9 @@ class BackupManager(private val context: Context, private val repo: NoteReposito
 
     private fun fontsDir(): File =
         File(context.filesDir, "xunji/fonts").apply { if (!exists()) mkdirs() }
+
+    private fun audiosDir(): File =
+        File(context.filesDir, "xunji/audios").apply { if (!exists()) mkdirs() }
 
     /** 按用户选择打包为 zip 临时文件，避免整份备份驻留内存。 */
     fun buildBackupZip(settings: AppSettings): File {
@@ -57,6 +61,13 @@ class BackupManager(private val context: Context, private val repo: NoteReposito
             }
             val fontFiles: List<File> = if (settings.backupIncludeFonts) {
                 fontsDir().listFiles()?.filter { it.isFile }.orEmpty()
+            } else {
+                emptyList()
+            }
+            // 录音附件：笔记里引用的音频文件。不带上的话换机恢复后录音全丢
+            // （notes.json 里只存文件名，文件本体得跟着走）。
+            val audioFiles: List<File> = if (settings.backupIncludeImages) {
+                audiosDir().listFiles()?.filter { it.isFile }.orEmpty()
             } else {
                 emptyList()
             }
@@ -89,6 +100,12 @@ class BackupManager(private val context: Context, private val repo: NoteReposito
 
             fontFiles.forEach { file ->
                 zip.putNextEntry(ZipEntry(FONTS_PREFIX + file.name))
+                file.inputStream().use { input -> input.copyTo(zip) }
+                zip.closeEntry()
+            }
+
+            audioFiles.forEach { file ->
+                zip.putNextEntry(ZipEntry(AUDIOS_PREFIX + file.name))
                 file.inputStream().use { input -> input.copyTo(zip) }
                 zip.closeEntry()
             }
@@ -161,7 +178,7 @@ class BackupManager(private val context: Context, private val repo: NoteReposito
         }
     }
 
-    /** 解压备份：notes.json 解析为数据，images/ 与 fonts/ 内的文件写回本地。 */
+    /** 解压备份：notes.json 解析为数据，images/ / fonts/ / audios/ 内的文件写回本地。 */
     /** 上一次 extractBackup 的包里是否带了设置（用于结果文案）。 */
     private var settingsTextPresent: Boolean = false
 
@@ -186,6 +203,12 @@ class BackupManager(private val context: Context, private val repo: NoteReposito
                         if (name.isNotBlank()) {
                             File(fontsDir(), name).outputStream().use { out -> zin.copyTo(out) }
                             fontsWritten++
+                        }
+                    }
+                    entry.name.startsWith(AUDIOS_PREFIX) -> {
+                        val name = entry.name.removePrefix(AUDIOS_PREFIX)
+                        if (name.isNotBlank()) {
+                            File(audiosDir(), name).outputStream().use { out -> zin.copyTo(out) }
                         }
                     }
                 }

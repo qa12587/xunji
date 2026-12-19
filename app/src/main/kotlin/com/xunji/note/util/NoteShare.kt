@@ -193,6 +193,225 @@ object NoteShare {
         name
     }.getOrNull()
 
+    /** 导出 HTML 的页面外壳（占位符 {{TITLE}} / {{BODY}} / {{TAGS}} / {{IMAGES}} / {{STAMP}}）。 */
+    private val HTML_HEAD = """
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+:root { color-scheme: light dark; }
+body { margin:0; padding:40px 20px; background:#F2F2F5; color:#1A1A1E;
+  font:16px/1.75 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+main { max-width:720px; margin:0 auto; background:#fff; border-radius:18px;
+  padding:36px 32px 44px; box-shadow:0 1px 3px rgba(0,0,0,.06); }
+h1 { font-size:26px; line-height:1.4; margin:0 0 20px; font-weight:600; }
+h2 { font-size:21px; margin:30px 0 12px; font-weight:600;
+  border-bottom:1px solid #ECECF0; padding-bottom:6px; }
+h3 { font-size:18px; margin:24px 0 10px; font-weight:600; }
+p { margin:0 0 14px; }
+ul, ol { margin:0 0 14px; padding-left:22px; }
+li { margin:4px 0; }
+pre { background:#F5F5F8; border-radius:10px; padding:12px 14px; overflow:auto; }
+code { background:#F5F5F8; border-radius:5px; padding:1px 5px;
+  font-family:ui-monospace, Menlo, monospace; font-size:.93em; }
+blockquote { margin:0 0 14px; padding:6px 0 6px 14px;
+  border-left:3px solid #B9B9C4; color:#5A5A66; }
+a { color:#2F6FE0; text-decoration:none; border-bottom:1px solid rgba(47,111,224,.35); }
+hr { border:none; border-top:1px solid #ECECF0; margin:26px 0; }
+.tags { margin-top:28px; color:#7A7A85; font-size:14px; }
+.tags span { display:inline-block; margin-right:10px; }
+.note { color:#8A8A93; font-size:14px; }
+.todos { list-style:none; padding-left:0; }
+.todos li { padding:6px 0; border-bottom:1px solid #F2F2F5; }
+@media (prefers-color-scheme: dark) {
+  body { background:#121216; color:#E8E8EC; }
+  main { background:#1E1E24; box-shadow:none; }
+  h2 { border-color:#2C2C34; }
+  pre, code { background:#26262E; }
+  blockquote { border-color:#3A3A44; color:#A8A8B4; }
+  .todos li { border-color:#26262E; }
+}
+</style>
+</head>
+<body>
+<main>
+<h1>{{TITLE}}</h1>
+{{BODY}}
+{{TAGS}}
+{{IMAGES}}
+<p class="note">由「寻记」导出 · {{STAMP}}</p>
+</main>
+</body>
+</html>
+"""
+
+    /**
+     * 把一条笔记导出成 HTML，存到 Download/xunji-html/。
+     *
+     * 为什么要有 HTML 而不只是 Markdown：
+     *  · Markdown 是「源码」，打开是一堆符号；HTML 打开就是排版好的样子；
+     *  · 浏览器里能直接看，也能整段复制进任何富文本编辑器（Markdown 做不到）。
+     *
+     * 做的是「轻量 Markdown → HTML」：认行首 # 标题、- 列表、> 引用、数字列表、
+     * 分隔线，以及行内 **粗**、*斜*、~~删~~、`等宽`、链接自动点亮。
+     * 不做完整解析器 —— 够把人写的笔记排好就行。图片不内嵌（会撑爆文件），只报张数。
+     */
+    fun exportHtml(
+        context: Context,
+        title: String,
+        content: String,
+        todos: List<TodoItem>,
+        tags: List<String>,
+        isTodo: Boolean,
+        imageCount: Int,
+    ): String? = runCatching {
+        val safeTitle = title.ifBlank { "未命名笔记" }
+        val body = if (isTodo) {
+            "<ul class=\"todos\">" + todos.joinToString("") { item ->
+                val mark = if (item.done) "☑" else "☐"
+                "<li>" + mark + " " + escapeHtml(item.text) + "</li>"
+            } + "</ul>"
+        } else {
+            markdownToHtml(content)
+        }
+        val tagsHtml = if (tags.isEmpty()) {
+            ""
+        } else {
+            "<div class=\"tags\">" + tags.joinToString("") { "#" + escapeHtml(it) } + "</div>"
+        }
+        val imagesHtml = if (imageCount > 0) {
+            "<p class=\"note\">（这条笔记另含 $imageCount 张图片，未包含在本文件里）</p>"
+        } else {
+            ""
+        }
+
+        val html = HTML_HEAD
+            .replace("{{TITLE}}", escapeHtml(safeTitle))
+            .replace("{{BODY}}", body)
+            .replace("{{TAGS}}", tagsHtml)
+            .replace("{{IMAGES}}", imagesHtml)
+            .replace("{{STAMP}}", formatFileStamp())
+
+        val name = safeName(safeTitle) + "-" + System.currentTimeMillis() % 100000 + ".html"
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/html")
+            put(
+                android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                android.os.Environment.DIRECTORY_DOWNLOADS + "/xunji-html",
+            )
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: return null
+        resolver.openOutputStream(uri)?.use { out -> out.write(html.toByteArray(Charsets.UTF_8)) }
+        name
+    }.getOrNull()
+
+    /**
+     * 轻量 Markdown → HTML。
+     *
+     * 先按行扫（标题 / 列表 / 引用 / 分隔线 / 段落），再对每行做行内替换。
+     */
+    private fun markdownToHtml(markdown: String): String {
+        val lines = markdown.replace("\r\n", "\n").split('\n')
+        val out = StringBuilder()
+        val list = StringBuilder()      // 正在攒的 <li>
+        var listKind = ""               // "ul" / "ol" / ""
+        var inQuote = false
+
+        fun closeList() {
+            if (listKind.isNotEmpty()) {
+                out.append("<").append(listKind).append(">").append(list).append("</").append(listKind).append(">\n")
+                list.setLength(0)
+                listKind = ""
+            }
+        }
+        fun closeQuote() {
+            if (inQuote) {
+                out.append("</blockquote>\n")
+                inQuote = false
+            }
+        }
+
+        lines.forEach { raw ->
+            val line = raw.trimEnd()
+            val hashCount = line.takeWhile { it == '#' }.length
+            val digits = line.takeWhile { it.isDigit() }.length
+            when {
+                line.isBlank() -> {
+                    closeList(); closeQuote()
+                }
+                line.length >= 3 && line.all { it == '-' || it == '*' || it == '_' } -> {
+                    closeList(); closeQuote()
+                    out.append("<hr>\n")
+                }
+                hashCount in 1..6 && line.length > hashCount && line[hashCount] == ' ' -> {
+                    closeList(); closeQuote()
+                    // 笔记标题已经占 <h1>，正文里的 # 从 <h2> 起
+                    val level = (hashCount + 1).coerceAtMost(6)
+                    out.append("<h").append(level).append(">")
+                        .append(inline(line.substring(hashCount + 1).trim()))
+                        .append("</h").append(level).append(">\n")
+                }
+                line.startsWith("> ") -> {
+                    closeList()
+                    if (!inQuote) {
+                        out.append("<blockquote>\n")
+                        inQuote = true
+                    }
+                    out.append("<p>").append(inline(line.substring(2).trim())).append("</p>\n")
+                }
+                line.startsWith("- ") || line.startsWith("* ") || line.startsWith("+ ") -> {
+                    closeQuote()
+                    if (listKind != "ul") { closeList(); listKind = "ul" }
+                    list.append("<li>").append(inline(line.substring(2).trim())).append("</li>\n")
+                }
+                digits in 1..9 && line.length > digits + 1 &&
+                    (line[digits] == '.' || line[digits] == '、') && line[digits + 1] == ' ' -> {
+                    closeQuote()
+                    if (listKind != "ol") { closeList(); listKind = "ol" }
+                    list.append("<li>").append(inline(line.substring(digits + 2).trim())).append("</li>\n")
+                }
+                else -> {
+                    closeList(); closeQuote()
+                    out.append("<p>").append(inline(line)).append("</p>\n")
+                }
+            }
+        }
+        closeList(); closeQuote()
+        return out.toString()
+    }
+
+    /**
+     * 行内样式。
+     *
+     * 顺序很讲究：**粗** 必须排在 *斜* 前面，否则单个 `*` 会把 `**` 吃掉一半。
+     * 链接先做（那时文本还没被替换成标签，正则不会被已生成的 <a> 干扰）。
+     */
+    private fun inline(text: String): String {
+        var t = escapeHtml(text)
+        t = Regex("https?://[^\\s，。；：！？、（）【】「」《》]+").replace(t) { m ->
+            val url = m.value
+            "<a href=\"$url\">$url</a>"
+        }
+        t = Regex("\\*\\*(.+?)\\*\\*").replace(t) { m -> "<strong>${m.groupValues[1]}</strong>" }
+        t = Regex("__([^_]+?)__").replace(t) { m -> "<strong>${m.groupValues[1]}</strong>" }
+        t = Regex("~~(.+?)~~").replace(t) { m -> "<del>${m.groupValues[1]}</del>" }
+        t = Regex("`([^`]+?)`").replace(t) { m -> "<code>${m.groupValues[1]}</code>" }
+        t = Regex("\\*([^*\\n]+?)\\*").replace(t) { m -> "<em>${m.groupValues[1]}</em>" }
+        return t
+    }
+
+    /** HTML 转义（角括号与 & 必须先转，免得把用户写的标签当结构）。 */
+    private fun escapeHtml(text: String): String = text
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+
     fun shareImage(
         context: Context,
         title: String,

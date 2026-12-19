@@ -15,6 +15,7 @@ class NoteStore(baseDir: File) {
     private val revisionsFile = File(dir, "revisions.json")
     private val imagesDir = File(dir, "images").apply { if (!exists()) mkdirs() }
     private val fontsDir = File(dir, "fonts").apply { if (!exists()) mkdirs() }
+    private val audiosDir = File(dir, "audios").apply { if (!exists()) mkdirs() }
 
     val json = Json {
         ignoreUnknownKeys = true
@@ -93,6 +94,28 @@ class NoteStore(baseDir: File) {
         fontsDir.listFiles()?.filter { it.isFile }?.map { it.name }?.sorted().orEmpty()
 
     fun fontFile(name: String): File = File(fontsDir, name)
+
+    // ---------- 录音附件 ----------
+
+    fun audioFile(name: String): File = File(audiosDir, name)
+
+    fun listAudioFiles(): List<File> = audiosDir.listFiles()?.toList().orEmpty()
+
+    /** 把一段录音（临时文件）搬进附件目录，返回内部文件名。 */
+    fun importAudio(source: File, extensionHint: String? = "m4a"): String? = runCatching {
+        val ext = extensionHint
+            ?.lowercase()
+            ?.takeIf { it in setOf("m4a", "aac", "mp3", "wav", "ogg", "amr") }
+            ?: "m4a"
+        val name = "audio-${UUID.randomUUID().toString().take(12)}.$ext"
+        val target = File(audiosDir, name)
+        source.inputStream().use { input -> target.outputStream().use { input.copyTo(it) } }
+        name
+    }.getOrNull()
+
+    fun deleteAudio(name: String) {
+        runCatching { File(audiosDir, name).delete() }
+    }
 
     /** 导入 .ttf / .otf / .ttc 字体文件，返回内部文件名（重名会自动加序号）。 */
     fun importFont(open: InputStream, displayName: String): String? = runCatching {

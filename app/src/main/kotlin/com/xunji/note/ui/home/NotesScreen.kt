@@ -77,6 +77,7 @@ import com.xunji.note.ui.components.LocalMultiSelectActive
 import com.xunji.note.ui.components.HomeMenu
 import com.xunji.note.ui.components.LocalBottomBarHeight
 import com.xunji.note.ui.components.noteGridItems
+import com.xunji.note.ui.components.noteGalleryItems
 import com.xunji.note.ui.components.noteListItems
 import com.xunji.note.ui.nav.Navigator
 import com.xunji.note.ui.nav.Route
@@ -735,6 +736,7 @@ fun NotesScreen(
         LazyColumn(
             state = listState,
             // 只有「自定义顺序 + 多选」（也就是真能拖卡片）时才锁滚动，否则拖动会被列表滚动吃掉
+            // 画廊同样是整卡拖动，条件一致（listMode 0/1/2 都适用）
             userScrollEnabled = settings.sortMode != 2 || selection.isEmpty(),
             modifier = Modifier
                 .fillMaxSize()
@@ -762,6 +764,30 @@ fun NotesScreen(
                     },
                     // 长按也走 toggle：已选中的长按可以取消（不只是「加进选中」）
                     onLongClick = { note: Note -> selection = selection.toggle(note.id) },
+                )
+            } else if (settings.listMode == 2) {
+                noteGalleryItems(
+                    notes = visible,
+                    settings = settings,
+                    selection = selection,
+                    onReorder = if (settings.sortMode == 2) {
+                        { ids -> repo.applyManualOrder(ids) }
+                    } else {
+                        null
+                    },
+                    onClick = { note: Note ->
+                        if (selection.isEmpty()) nav.push(Route.Editor(note.id))
+                        else selection = selection.toggle(note.id)
+                    },
+                    onLongClick = { note: Note -> selection = selection.toggle(note.id) },
+                    onMoveNote = { note: Note ->
+                        moveSingleId = note.id
+                        showMoveSheet = true
+                    },
+                    onDeleteNote = { note: Note ->
+                        repo.deleteNote(note.id)
+                        showSnackbar(if (settings.useTrash) "已移到回收站" else "已删除")
+                    },
                 )
             } else {
                 noteListItems(
