@@ -23,6 +23,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import com.xunji.note.ui.components.LocalXunjiHaptics
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
@@ -1361,6 +1362,87 @@ fun EditorScreen(
                         },
                 )
             }
+            // —— 富文本补全（对齐小米 editor_action_*）——
+            // 全部都是「往纯文本里写 Markdown 标记」，编辑器里即时渲染、导出时转成真样式。
+            /** 选中行整体加前缀（已有前缀的行不动）——与 prefixSelectionLines 同一套思路，但可指定序号。 */
+            fun prefixLinesWith(prefixes: List<String>) {
+                var start = selStart
+                while (start > 0 && editingText[start - 1] != '\n') start--
+                var end = selEnd
+                while (end < editingText.length && editingText[end] != '\n') end++
+                val lines = editingText.substring(start, end).split('\n')
+                val block = lines.mapIndexed { i, line ->
+                    val p = prefixes.getOrElse(i) { prefixes.last() }
+                    if (line.isBlank()) line else p + line
+                }.joinToString("\n")
+                contentValue = TextFieldValue(
+                    editingText.substring(0, start) + block + editingText.substring(end),
+                    TextRange(start, start + block.length),
+                )
+            }
+            /** 有序列表：按行号写 1. 2. 3.（比每行都写 1. 好看，导出也是真 <ol>）。 */
+            fun orderedListSelection() = prefixLinesWith((1..50).map { "$it. " })
+            /** 标题：在「无 / # / ## / ###」之间循环（小米是 H1·H2·H3 三个按钮）。 */
+            fun cycleHeading() {
+                var start = selStart
+                while (start > 0 && editingText[start - 1] != '\n') start--
+                var end = selEnd
+                while (end < editingText.length && editingText[end] != '\n') end++
+                val block = editingText.substring(start, end)
+                val lines = block.split('\n')
+                val cur = lines.firstOrNull()?.takeWhile { it == '#' }?.length ?: 0
+                val level = when (cur) { 0 -> 1; 1 -> 2; 2 -> 3; else -> 0 }
+                val out = lines.joinToString("\n") { line ->
+                    val body = line.trimStart('#').trimStart(' ')
+                    when {
+                        body.isBlank() -> line
+                        level == 0 -> body
+                        else -> "#".repeat(level) + " " + body
+                    }
+                }
+                contentValue = TextFieldValue(
+                    editingText.substring(0, start) + out + editingText.substring(end),
+                    TextRange(start, start + out.length),
+                )
+            }
+            /** 缩进 / 减少缩进：行首两格（Markdown 里也正好是「嵌套」的意思）。 */
+            fun indentSelection(out: Boolean) {
+                var start = selStart
+                while (start > 0 && editingText[start - 1] != '\n') start--
+                var end = selEnd
+                while (end < editingText.length && editingText[end] != '\n') end++
+                val lines = editingText.substring(start, end).split('\n')
+                val block = lines.joinToString("\n") { line ->
+                    when {
+                        line.isBlank() -> line
+                        out -> line.removePrefix("  ").removePrefix("\t")
+                        else -> "  " + line
+                    }
+                }
+                contentValue = TextFieldValue(
+                    editingText.substring(0, start) + block + editingText.substring(end),
+                    TextRange(start, start + block.length),
+                )
+            }
+            /** 分隔线：单独占一行插进去。 */
+            fun insertHorizontalRule() {
+                val at = contentValue.selection.max.coerceIn(0, editingText.length)
+                val needNlBefore = at > 0 && editingText.getOrNull(at - 1) != '\n'
+                val prefix = if (needNlBefore) "\n" else ""
+                val rule = "---\n"
+                val next = editingText.substring(0, at) + prefix + rule + editingText.substring(at)
+                contentValue = TextFieldValue(next, TextRange(at + prefix.length + rule.length))
+            }
+            /** 链接：`[文字](地址)`，光标落在地址开头，直接粘就行。 */
+            fun insertLink() {
+                val label = selectedText.ifBlank { "链接" }
+                val insert = "[$label](https://)"
+                val next = editingText.substring(0, selStart) + insert + editingText.substring(selEnd)
+                val urlStart = selStart + label.length + 3   // "[label](双击 
+                contentValue = TextFieldValue(next, TextRange(urlStart, urlStart + 8))
+                AppLog.info("划词", "插入链接「${brief(label)}」")
+            }
+
             fun copySelectionToClipboard() {
                 val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 manager?.setPrimaryClip(ClipData.newPlainText("寻记", selectedText))
@@ -1571,6 +1653,12 @@ fun EditorScreen(
                         .xunjiBarSurface(bodyBackdrop, corner = XunjiBar.selectionCorner),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // 格式排有 16 颗按钮、一行放不下 —— 里面套一层可横向滚动的 Row
+                    // （主排只有几颗，滚不动也看不出区别）
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                     // 「格式」那一排是临时换出来的（点返回就收），不参与显示隐藏配置；
                     // 主排按设置里的顺序与隐藏项渲染，全被藏了则回落到默认那排。
                     val barIds = if (formatMode) {
@@ -1641,16 +1729,26 @@ fun EditorScreen(
                                         contentValue = contentValue.copy(selection = TextRange(selEnd))
                                     }
                                     "delete" -> replaceSelectionAt(selStart, selEnd, "")
-                                    "heading" -> prefixSelectionLines("## ")
+                                    "heading" -> cycleHeading()
                                     "bold" -> wrapSelection("**")
                                     "italic" -> wrapSelection("*")
+                                    "underline" -> wrapSelection("~")
                                     "strike" -> wrapSelection("~~")
+                                    "highlight" -> wrapSelection("==")
+                                    "code" -> wrapSelection("`")
                                     "list" -> prefixSelectionLines("- ")
+                                    "ordered" -> orderedListSelection()
+                                    "checkbox" -> prefixSelectionLines("- [ ] ")
                                     "quote" -> prefixSelectionLines("> ")
+                                    "hr" -> insertHorizontalRule()
+                                    "link" -> insertLink()
+                                    "indent" -> indentSelection(out = false)
+                                    "outdent" -> indentSelection(out = true)
                                     "back" -> formatMode = false
                                 }
                             },
                         )
+                    }
                     }
                 }
             }
@@ -2829,7 +2927,12 @@ internal val selectionBarIds =
     listOf("copy", "cut", "paste", "selectAll", "format", "todo", "speak", "share", "delete")
 
 // 「格式」排：纯文字（正文是纯文本，格式就是往文字里写 Markdown 标记）
-private val formatBarIds = listOf("heading", "bold", "italic", "strike", "list", "quote", "back")
+private val formatBarIds = listOf(
+    // 对齐小米笔记的 editor_action_*（它 30 项，我们把能在纯文本里干净表达的都做上）
+    "heading", "bold", "italic", "underline", "strike", "highlight", "code",
+    "list", "ordered", "checkbox", "quote", "hr", "link", "indent", "outdent",
+    "back",
+)
 
 /** 划词浮层按钮的完整顺序：设置里记过的在前，没记过的补末尾（和底栏标签同一套口径）。 */
 internal fun selectionBarFullOrder(settings: AppSettings): List<String> =
@@ -2888,9 +2991,18 @@ internal fun selectionBarLabel(id: String): String = when (id) {
     "heading" -> "标题"
     "bold" -> "加粗"
     "italic" -> "斜体"
+    "underline" -> "下划线"
     "strike" -> "删除线"
+    "highlight" -> "高亮"
+    "code" -> "代码"
     "list" -> "列表"
+    "ordered" -> "有序"
+    "checkbox" -> "选择框"
     "quote" -> "引用"
+    "hr" -> "分隔线"
+    "link" -> "链接"
+    "indent" -> "缩进"
+    "outdent" -> "取消缩进"
     "back" -> "返回"
     else -> id
 }
@@ -3560,6 +3672,9 @@ private fun addPairStyles(
         "**" to SpanStyle(fontWeight = FontWeight.Bold),
         "__" to SpanStyle(fontWeight = FontWeight.Bold),
         "~~" to SpanStyle(textDecoration = TextDecoration.LineThrough, color = dimColor),
+        // 单 ~ = 下划线（小米也是这个口径：hover_underline = "MD: ~Text~"）
+        "~" to SpanStyle(textDecoration = TextDecoration.Underline),
+        "==" to SpanStyle(background = markerColor.copy(alpha = 0.35f)),
         "*" to SpanStyle(fontStyle = FontStyle.Italic),
         "`" to SpanStyle(fontFamily = FontFamily.Monospace),
     ).forEach { (mark, style) ->

@@ -195,6 +195,12 @@ object NoteShare {
 
     /** 导出 HTML 的页面外壳（占位符 {{TITLE}} / {{BODY}} / {{TAGS}} / {{IMAGES}} / {{STAMP}}）。 */
     private val HTML_HEAD = """
+        /* 富文本：高亮 / 下划线 / 行内代码 / 复选框 */
+        mark { background: #FFE9A8; color: inherit; padding: 0 2px; border-radius: 3px; }
+        code { background: rgba(127,127,127,.16); padding: 1px 5px; border-radius: 5px;
+               font-size: .92em; font-family: ui-monospace, Menlo, Consolas, monospace; }
+        p.todo { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
+        p.todo input { margin: 5px 0 0; width: 15px; height: 15px; accent-color: #3482FF; }
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -385,6 +391,15 @@ tbody tr:nth-child(even) { background:#FBFBFC; }
                     }
                     out.append("<p>").append(inline(line.substring(2).trim())).append("</p>\n")
                 }
+                // 复选框（小米的「选择框」）：- [ ] / - [x] → 真的勾选方块
+                Regex("^[-*+] \\[([ xX])\\] ?(.*)$").matches(line) -> {
+                    closeList(); closeQuote()
+                    val m = Regex("^[-*+] \\[([ xX])\\] ?(.*)$").find(line)!!
+                    val checked = m.groupValues[1].equals("x", true)
+                    out.append("<p class=\"todo\"><input type=\"checkbox\" disabled")
+                        .append(if (checked) " checked" else "")
+                        .append("> ").append(inline(m.groupValues[2])).append("</p>\n")
+                }
                 line.startsWith("- ") || line.startsWith("* ") || line.startsWith("+ ") -> {
                     closeQuote()
                     if (listKind != "ul") { closeList(); listKind = "ul" }
@@ -472,6 +487,9 @@ tbody tr:nth-child(even) { background:#FBFBFC; }
         t = Regex("__([^_]+?)__").replace(t) { m -> "<strong>${m.groupValues[1]}</strong>" }
         t = Regex("~~(.+?)~~").replace(t) { m -> "<del>${m.groupValues[1]}</del>" }
         t = Regex("`([^`]+?)`").replace(t) { m -> "<code>${m.groupValues[1]}</code>" }
+        // 下划线（小米口径：单 ~）与高亮（==）——都排在 `~~` 删除线之后，免得被吃掉
+        t = Regex("==([^=\n]+?)==").replace(t) { m -> "<mark>${m.groupValues[1]}</mark>" }
+        t = Regex("~([^~\n]+?)~").replace(t) { m -> "<u>${m.groupValues[1]}</u>" }
         t = Regex("\\*([^*\\n]+?)\\*").replace(t) { m -> "<em>${m.groupValues[1]}</em>" }
         // 占位符换回真正的链接：href 用原始 URL（浏览器的地址栏要的是真地址），
         // 显示文本用转义后的（免得用户写的 < & 在页面上被当成标签）
