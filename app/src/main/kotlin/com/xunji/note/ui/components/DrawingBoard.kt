@@ -96,6 +96,8 @@ fun DrawingBoardDialog(
     var strokeAlpha by remember { mutableFloatStateOf(1f) }
     /** 0 = 白底，1 = 点阵。 */
     var paperIndex by remember { mutableIntStateOf(0) }
+    /** 笔刷配置面板（再点一次同一支笔就展开：笔迹预览 + 画笔粗细 + 不透明度）。 */
+    var showBrushConfig by remember { mutableStateOf(false) }
     val haptics = LocalXunjiHaptics.current
 
     val paper = if (paperIndex == 1) DoodlePaper.Dot else DoodlePaper.White
@@ -309,6 +311,117 @@ fun DrawingBoardDialog(
 
             Spacer(Modifier.height(12.dp))
 
+            // —— 笔刷配置（小米那套：笔迹预览 + 画笔粗细 5 级 + 不透明度）——
+            // 只对四支笔有效；切到橡皮会自动收起（橡皮没有粗细/不透明度可调）。
+            if (showBrushConfig) {
+                SettingsCard {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text(
+                            text = "笔迹预览",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        // 用当前笔刷的真实参数（粗细倍率 / 不透明度 / 笔头）画一段 S 形
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp),
+                        ) {
+                            val pts = listOf(
+                                Offset(size.width * 0.05f, size.height * 0.72f),
+                                Offset(size.width * 0.28f, size.height * 0.22f),
+                                Offset(size.width * 0.50f, size.height * 0.76f),
+                                Offset(size.width * 0.72f, size.height * 0.24f),
+                                Offset(size.width * 0.95f, size.height * 0.60f),
+                            )
+                            drawPath(
+                                path = doodleSmoothPath(pts),
+                                color = inkColor,
+                                alpha = strokeAlpha * brush.alphaMul,
+                                style = Stroke(
+                                    width = (doodleWidthLevels[widthIndex] * brush.widthMul).dp.toPx()
+                                        .coerceAtMost(size.height * 0.85f),
+                                    cap = brush.cap,
+                                    join = StrokeJoin.Round,
+                                ),
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "画笔粗细",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            doodleWidthLevels.forEachIndexed { index, _ ->
+                                val selected = widthIndex == index
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (selected) {
+                                                MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                            } else {
+                                                Color.Transparent
+                                            },
+                                        )
+                                        .clickable {
+                                            haptics.step()
+                                            widthIndex = index
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size((4 + index * 4).dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (selected) {
+                                                    MiuixTheme.colorScheme.primary
+                                                } else {
+                                                    MiuixTheme.colorScheme.onSurface
+                                                },
+                                            ),
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "不透明度",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Slider(
+                                value = strokeAlpha,
+                                onValueChange = { strokeAlpha = it },
+                                modifier = Modifier.weight(1f),
+                                valueRange = 0.1f..1f,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "${(strokeAlpha * 100).toInt()}%",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+
             // —— 工具排：四种笔刷（按钮上直接画出该笔刷的样笔）+ 两颗橡皮 ——
             Row(
                 modifier = Modifier
@@ -329,7 +442,14 @@ fun DrawingBoardDialog(
                             )
                             .clickable {
                                 haptics.tap()
-                                toolIndex = index
+                                // 小米的做法：第一次点选中这支笔，**再点一次**才展开
+                                // 「笔迹预览 / 画笔粗细 / 不透明度」那个配置面板
+                                if (toolIndex == index) {
+                                    showBrushConfig = !showBrushConfig
+                                } else {
+                                    toolIndex = index
+                                    showBrushConfig = false
+                                }
                             }
                             .padding(horizontal = 8.dp, vertical = 6.dp),
                     ) {
@@ -371,6 +491,7 @@ fun DrawingBoardDialog(
                     onClick = {
                         haptics.tap()
                         toolIndex = BRUSH_COUNT
+                        showBrushConfig = false
                     },
                 ) {
                     Icon(
@@ -390,6 +511,7 @@ fun DrawingBoardDialog(
                     onClick = {
                         haptics.tap()
                         toolIndex = BRUSH_COUNT + 1
+                        showBrushConfig = false
                     },
                 ) {
                     Icon(
@@ -455,60 +577,6 @@ fun DrawingBoardDialog(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
-
-            // —— 粗细（5 档，对齐小米的 5 级）+ 不透明度 ——
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                doodleWidthLevels.forEachIndexed { index, level ->
-                    val selected = widthIndex == index
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (selected) {
-                                    MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                } else {
-                                    Color.Transparent
-                                },
-                            )
-                            .clickable {
-                                haptics.step()
-                                widthIndex = index
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size((4 + index * 4).dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (selected) {
-                                        MiuixTheme.colorScheme.primary
-                                    } else {
-                                        MiuixTheme.colorScheme.onSurface
-                                    },
-                                ),
-                        )
-                    }
-                }
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "不透明度",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                Slider(
-                    value = strokeAlpha,
-                    onValueChange = { strokeAlpha = it },
-                    modifier = Modifier.weight(1f),
-                    valueRange = 0.1f..1f,
-                )
-            }
         }
     }
 }

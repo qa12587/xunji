@@ -653,10 +653,16 @@ fun EditorScreen(
         showFolderSheet || showTagSheet || showStyleSheet
     LaunchedEffect(anySheetOpen) {
         if (anySheetOpen) {
+            // ① 收起选区：选中文字时系统会在选区两端画**选择手柄**（两个蓝水滴），
+            //    面板是玻璃材质 → 会透出来。收成光标后那两个就没了。
             val v = contentValueState.value
             if (!v.selection.collapsed) {
                 contentValueState.value = v.copy(selection = TextRange(v.selection.max))
             }
+            // ② 还必须**把焦点也撤掉**：输入框只要有焦点，即使选区收成了光标，
+            //    系统照样会画一个**光标手柄**（一个蓝水滴）—— 上一版只做①，
+            //    用户看到「少了一个但还剩一个」就是这个原因。
+            runCatching { bodyFocus.freeFocus() }
         }
     }
 
