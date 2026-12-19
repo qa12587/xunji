@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 浅色主题。
+         ⚠️ 不要再用 android:Theme.Material.Light 的默认值：它把 statusBarColor 设成**黑色**，
+         而系统在"最近任务"里给禁止截屏的应用（FLAG_SECURE）画的那张占位卡片会带上这条黑带
+         —— 用户对比小米笔记的防截屏时一眼就看出来了。这里统一设成透明 + 底色跟页面一致。 -->
+    <style name="Theme.Xunji" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/xunji_page_bg</item>
+        <item name="android:windowSplashScreenBackground">@color/xunji_page_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

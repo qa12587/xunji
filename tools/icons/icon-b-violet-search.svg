@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 108 108">
+  <!-- 方案 B：紫蓝渐变 + 笔 + 放大镜（寻记「寻」的语义） -->
+  <defs>
+    <linearGradient id="bgB" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9A86FF"/>
+      <stop offset="1" stop-color="#3F51E6"/>
+    </linearGradient>
+    <linearGradient id="penB" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#EAE6FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="108" height="108" rx="25" fill="url(#bgB)"/>
+  <rect x="16" y="28" width="58" height="3.6" rx="1.8" fill="#FFFFFF" opacity="0.18"/>
+  <rect x="16" y="41" width="58" height="3.6" rx="1.8" fill="#FFFFFF" opacity="0.18"/>
+  <rect x="16" y="54" width="40" height="3.6" rx="1.8" fill="#FFFFFF" opacity="0.18"/>
+  <g transform="rotate(38 46 48)">
+    <rect x="42" y="16" width="8.6" height="50" rx="4.3" fill="url(#penB)"/>
+    <rect x="42" y="62" width="8.6" height="4" fill="#DAD3FF" opacity="0.75"/>
+    <polygon points="42,66 50.6,66 46.3,77" fill="#FFFFFF"/>
+  </g>
+  <circle cx="76" cy="78" r="10.5" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
+  <line x1="83.5" y1="85.5" x2="92" y2="94" stroke="#FFFFFF" stroke-width="4.4" stroke-linecap="round"/>
+</svg>

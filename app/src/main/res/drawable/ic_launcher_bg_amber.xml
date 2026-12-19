@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 寻记 · 琥珀橙 图标底：琥珀对角渐变（和经典蓝同一种写法，只是换色） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="315"
+        android:endColor="#FFA132"
+        android:startColor="#FFC55C" />
+</shape>

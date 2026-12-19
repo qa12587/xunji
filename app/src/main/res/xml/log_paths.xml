@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 日志/崩溃报告分享用 -->
+    <cache-path name="logs" path="logs/" />
+    <!-- 拍照临时文件：用系统相机拍完先落这里，再导入成笔记附件 -->
+    <cache-path name="camera" path="camera/" />
+</paths>

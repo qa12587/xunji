@@ -1,0 +1,9 @@
+# —— 构建产物与本地环境（不要进版本库）——
+/build/
+/app/build/
+/.gradle/
+/.kotlin/
+/local.properties
+/*.keystore
+# 临时/补丁脚本
+/tmp*.txt

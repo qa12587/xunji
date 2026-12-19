@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  桌面「长按图标」的快捷方式（Android 7.1+ 静态快捷方式）。
+  两个动作都只是给自己发一个自定义 action，由 MainActivity 转成 PendingIntake，
+  再交给 XunjiApp 去建笔记 / 建待办 —— 这样不用为「新建」单开一个 Activity。
+
+  两个坑（2026-12-18 真机踩过）：
+   1. icon 必须是**普通静态图标**，不能用 @mipmap 的自适应图标 —— 否则启动器
+      解析不出来，整份快捷方式列表都不显示；
+   2. 这份 meta-data 必须挂在**桌面图标真正指向的那个组件**上。
+      寻记的桌面入口是 activity-alias（.LauncherBlue / .LauncherAmber），
+      只挂 MainActivity 的话启动器根本看不到。
+  改完如果桌面还没刷新，重启一次桌面（或重启手机）即可。
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_note"
+        android:shortcutId="new_note"
+        android:shortcutLongLabel="@string/shortcut_new_note"
+        android:shortcutShortLabel="@string/shortcut_new_note_short">
+        <intent
+            android:action="com.xunji.note.action.NEW_NOTE"
+            android:targetClass="com.xunji.note.MainActivity"
+            android:targetPackage="com.xunji.note" />
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_todo"
+        android:shortcutId="new_todo"
+        android:shortcutLongLabel="@string/shortcut_new_todo"
+        android:shortcutShortLabel="@string/shortcut_new_todo_short">
+        <intent
+            android:action="com.xunji.note.action.NEW_TODO"
+            android:targetClass="com.xunji.note.MainActivity"
+            android:targetPackage="com.xunji.note" />
+    </shortcut>
+</shortcuts>

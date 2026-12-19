@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">寻记</string>
+
+    <!-- 桌面快捷方式 -->
+    <string name="shortcut_new_note">新建笔记</string>
+    <string name="shortcut_new_note_short">新建笔记</string>
+    <string name="shortcut_new_todo">新建待办</string>
+    <string name="shortcut_new_todo_short">新建待办</string>
+
+    <!-- 桌面小组件 -->
+    <string name="widget_description">把还没做完的待办摆在桌面上</string>
+    <string name="widget_note_description">把最近改过的那条笔记摆在桌面上</string>
+</resources>

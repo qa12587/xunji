@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 寻记 · 琥珀橙 图标前景：与「经典蓝」同一套几何 —— 4 条淡线 + 一支 42° 斜放的细笔
+     （笔身 + 笔尖分界 + 三角笔尖），只把配色换成琥珀色系。
+     内容全部落在自适应图标安全区内（中间 72dp）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 背景文字行：半透明白线（和经典蓝同一种做法，在琥珀底上比底色略亮） -->
+    <path
+        android:pathData="M25.7,35 H72"
+        android:strokeColor="#29FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.6" />
+    <path
+        android:pathData="M25.7,47 H72"
+        android:strokeColor="#29FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.6" />
+    <path
+        android:pathData="M25.7,59 H72"
+        android:strokeColor="#29FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.6" />
+    <path
+        android:pathData="M25.7,71 H58"
+        android:strokeColor="#29FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.6" />
+
+    <!-- 斜放的细笔：笔身 + 笔尖分界 + 笔尖 -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="42">
+        <path
+            android:fillColor="#FFF7EC"
+            android:pathData="M49.5,28 L58.5,28 L58.5,67 L49.5,67 Z" />
+        <path
+            android:fillColor="#FFE8CE"
+            android:pathData="M49.5,67 L58.5,67 L58.5,70.5 L49.5,70.5 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M49.5,70.5 L58.5,70.5 L54,83 Z" />
+    </group>
+</vector>

@@ -1,0 +1,2998 @@
+package com.xunji.note.ui.editor
+
+import top.yukonga.miuix.kmp.icon.symbol.Redo
+import top.yukonga.miuix.kmp.icon.symbol.Undo
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.unit.DpSize
+import android.os.Build
+import com.xunji.note.util.NoteShare
+import com.xunji.note.util.formatFull
+import top.yukonga.miuix.kmp.icon.symbol.AlarmMuted
+import top.yukonga.miuix.kmp.icon.symbol.Alarm
+import com.xunji.note.util.ReminderScheduler
+import top.yukonga.miuix.kmp.squircle.squircleClip
+import top.yukonga.miuix.kmp.squircle.squircleBackground
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import java.util.Locale
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import com.xunji.note.ui.components.LocalXunjiHaptics
+import com.haooz.softglass.backdrop.backdrops.layerBackdrop
+import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
+import com.xunji.note.ui.components.LocalPageBackdrop
+import com.xunji.note.ui.material.LocalXunjiMaterialLevel
+import com.xunji.note.ui.material.XunjiMaterial
+import com.xunji.note.ui.material.xunjiGlass
+import androidx.compose.foundation.border
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import com.xunji.note.data.AppGraph
+import com.xunji.note.data.AppLog
+import com.xunji.note.data.AppSettings
+import com.xunji.note.data.Note
+import com.xunji.note.data.NoteKind
+import com.xunji.note.data.TodoItem
+import com.xunji.note.ui.components.ConfirmButtons
+import com.xunji.note.ui.components.XunjiDatePickerDialog
+import com.xunji.note.ui.components.XunjiTimePickerDialog
+import com.xunji.note.ui.components.SettingsCard
+import com.xunji.note.ui.components.EmptyHint
+import com.xunji.note.ui.components.XunjiTopBarBandHost
+import com.xunji.note.ui.components.rememberBlurProgress
+import com.xunji.note.ui.components.ToggleOrderItem
+import com.xunji.note.ui.components.ToggleOrderList
+import com.xunji.note.ui.components.NoteImage
+import com.xunji.note.ui.nav.Navigator
+import com.xunji.note.ui.nav.Route
+import com.xunji.note.ui.noteColor
+import com.xunji.note.util.formatChineseDateTime
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Checkbox
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Copy
+import top.yukonga.miuix.kmp.icon.symbol.Cut
+import top.yukonga.miuix.kmp.icon.symbol.Pause
+import top.yukonga.miuix.kmp.icon.symbol.Read
+import top.yukonga.miuix.kmp.icon.symbol.SelectAll
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.EditSubtitle
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.Menu
+import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.Notes
+import top.yukonga.miuix.kmp.icon.symbol.Tasks
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Photos
+import top.yukonga.miuix.kmp.icon.symbol.Pin
+import top.yukonga.miuix.kmp.icon.symbol.Unpin
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Remove1
+import top.yukonga.miuix.kmp.icon.symbol.ExpandLess
+import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.icon.symbol.Replace
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.icon.symbol.Share
+import top.yukonga.miuix.kmp.icon.symbol.Starred
+import top.yukonga.miuix.kmp.icon.symbol.Unstar
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.xunji.note.ui.components.XunjiBottomSheet
+import com.xunji.note.ui.components.XunjiDialog
+import com.xunji.note.ui.components.XunjiBar
+import com.xunji.note.ui.components.XunjiPage
+import com.xunji.note.ui.components.xunjiBarSurface
+import com.xunji.note.ui.components.xunjiScrollTick
+import com.xunji.note.ui.components.SMALL_TEXT_SETTINGS
+import com.xunji.note.ui.components.hidesSmallText
+import com.xunji.note.ui.components.smallHint
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.text.KeyboardActions
+import com.xunji.note.ui.components.TagChip
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.icon.symbol.Bookmark
+import top.yukonga.miuix.kmp.icon.symbol.Download
+import com.xunji.note.ui.components.TagEditorPanel
+import androidx.compose.runtime.DisposableEffect
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun EditorScreen(
+    noteId: String,
+    nav: Navigator,
+    showSnackbar: (String) -> Unit,
+) {
+    val repo = AppGraph.repo
+    val notes by repo.notes.collectAsState()
+    val folders by repo.folders.collectAsState()
+    val settings by repo.settings.collectAsState()
+    val note = notes.firstOrNull { it.id == noteId }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    if (note == null) {
+        Scaffold(containerColor = Color.Transparent) { padding ->
+            Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+                EmptyHint("这条笔记不存在或已被删除", emoji = "🗑️")
+            }
+        }
+        return
+    }
+
+    // 退出这条笔记时，如果它是「点 + 新建、且一个字都没写」的草稿，直接丢掉，
+    // 不在列表里留一条「无标题」。写过了就正常保留（判定见 NoteRepository.discardBlankDraft）。
+    DisposableEffect(noteId) {
+        onDispose { repo.discardBlankDraft(noteId) }
+    }
+
+    var title by remember(noteId) { mutableStateOf(note.title) }
+    // 正文存成 TextFieldValue（不是纯 String）：划词浮层要读「选区」，
+    // 纯 String 里没有光标/选区，浮层就没得依据。
+    // 状态本身也留着（contentValueState）：横滑选行的手势要直接改选区。
+    val contentValueState = remember(noteId) { mutableStateOf(TextFieldValue(note.content)) }
+    var contentValue by contentValueState
+    val content = contentValue.text
+    // 正文的 TextLayoutResult：行号 ↔ 字符偏移的唯一依据，横滑选行要用
+    val bodyTextLayout = remember(noteId) { mutableStateOf<TextLayoutResult?>(null) }
+    val bodyFocus = remember(noteId) { FocusRequester() }
+    val bodyFocused = remember(noteId) { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var todos by remember(noteId) { mutableStateOf(note.todos) }
+    var showSheet by remember { mutableStateOf(false) }
+    var showFolderSheet by remember { mutableStateOf(false) }
+    // 分享笔记（小米那套）单独成一层
+    var showShareSheet by remember { mutableStateOf(false) }
+    var showBarSheet by remember { mutableStateOf(false) }
+    // 标签面板
+    var showTagSheet by remember { mutableStateOf(false) }
+    var tagInput by remember { mutableStateOf("") }
+    // 提醒时间：两步选（先日期、再时间），用应用自己风格的滚轮（系统那个是 Material 青色的，不搭）
+    // 键盘是否弹出：顶栏据此显示「撤销/重做/完成」还是「分享/更多」（对齐小米笔记）
+    val imeDensity = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    val imeVisible = imeInsets.getBottom(imeDensity) > 0
+
+    var reminderStep by remember(noteId) { mutableIntStateOf(0) }
+    var reminderYear by remember(noteId) { mutableIntStateOf(0) }
+    var reminderMonth by remember(noteId) { mutableIntStateOf(1) }
+    var reminderDay by remember(noteId) { mutableIntStateOf(1) }
+    var showStyleSheet by remember { mutableStateOf(false) }
+    var previewImage by remember { mutableStateOf<String?>(null) }
+    var savedAt by remember { mutableStateOf(0L) }
+    // 待办编辑：正在编辑的那一行（决定要不要露出右侧的 ×）、以及刚新增待聚焦的行
+    var focusedTodoId by remember(noteId) { mutableStateOf<String?>(null) }
+    var pendingFocusTodoId by remember(noteId) { mutableStateOf<String?>(null) }
+    // 顶栏（返回 / 更多）的渐进式模糊：跟着正文滚动进度走
+    val scrollState = rememberScrollState()
+    val blurProgress = rememberBlurProgress(scrollState)
+    // 顶栏（撤销/重做/完成/分享/更多）与底栏（样式/置顶/图片）按钮的触感
+    val haptics = LocalXunjiHaptics.current
+    // 底部悬浮工具栏是页面内容的一部分（画在正文之后、但仍在页面内容层里面），
+    // 所以它不能采「本页内容层」，否则又变成自我引用 —— 这里单独给正文录一层。
+    val bodyBackdrop = rememberLayerBackdrop()
+    // 正文层的重录判据探针（同 EditorScreen 的其它状态一样，只在绘制期读写）
+    val bodyRecordProbe = remember { FloatArray(1) }
+
+    // —— 划词浮层（本地那排）用到的状态 ——
+    // 浮层的「格式」排是否展开
+    var formatMode by remember(noteId) { mutableStateOf(false) }
+    // 划词按钮的连点防抖时间戳（见浮层里的说明）
+    var lastBarActionAt by remember(noteId) { mutableLongStateOf(0L) }
+    // —— 查找与替换 ——
+    var showFind by remember(noteId) { mutableStateOf(false) }
+    var findQuery by remember(noteId) { mutableStateOf("") }
+    var replaceQuery by remember(noteId) { mutableStateOf("") }
+    var findCursor by remember(noteId) { mutableIntStateOf(0) }
+    var showReplaceRow by remember(noteId) { mutableStateOf(false) }
+    // 朗读中（图标在「朗读 / 暂停」之间切）
+    var speaking by remember(noteId) { mutableStateOf(false) }
+    val ttsRef = remember(noteId) { mutableStateOf<TextToSpeech?>(null) }
+    // 引擎初始化状态：初始化是**异步**的，点朗读之前它可能还没好。
+    // 以前这里不回话（只说「还没准备好」），下面补上明确的状态与日志。
+    var ttsInitStatus by remember(noteId) { mutableIntStateOf(-1) }
+    var ttsInitDone by remember(noteId) { mutableStateOf(false) }
+    // 这台机器到底能不能朗读（没有引擎 / 没有中文语音包时给用户明确指引）
+    // 2026-12-19 17:48 日志确诊：默认引擎=null、中文可用性=-2 → 本机没装任何 TTS 引擎，
+    // 这不是应用的 bug，但得让用户知道去哪儿装。
+    var ttsUnusable by remember(noteId) { mutableStateOf(false) }
+    var showTtsHelp by remember(noteId) { mutableStateOf(false) }
+    // 初始化回调里要拿到引擎：回调是异步的，用这个兜底持有（不依赖赋值顺序）
+    val ttsHolder = remember(noteId) { arrayOfNulls<TextToSpeech>(1) }
+
+    // 进编辑器就把语音引擎备好：第一次点「朗读」不用干等初始化
+    DisposableEffect(noteId) {
+        val engine = TextToSpeech(context) { status ->
+            val e = ttsRef.value ?: ttsHolder[0]
+            ttsInitStatus = status
+            ttsInitDone = true
+            if (status != TextToSpeech.SUCCESS || e == null) {
+                AppLog.warn(
+                    "朗读",
+                    "语音引擎初始化失败：status=$status（0=成功），引擎=${if (e == null) "null" else "有"}",
+                )
+                return@TextToSpeech
+            }
+            // 进度回调：读完 / 出错都要把「朗读中」复位，否则图标会卡在暂停
+            e.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {
+                    AppLog.debug("朗读", "开始朗读（$utteranceId）")
+                }
+                override fun onDone(utteranceId: String?) {
+                    scope.launch { speaking = false }
+                    AppLog.debug("朗读", "朗读结束（$utteranceId）")
+                }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    scope.launch { speaking = false }
+                    AppLog.warn("朗读", "朗读出错（$utteranceId）")
+                }
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    scope.launch { speaking = false }
+                    AppLog.warn("朗读", "朗读出错 code=$errorCode（$utteranceId）")
+                }
+            })
+            // 没有任何引擎（defaultEngine == null）说明本机压根没装 TTS 服务
+            if (e.defaultEngine == null) {
+                ttsUnusable = true
+                AppLog.warn("朗读", "本机没有任何可用的语音引擎（defaultEngine=null）")
+            }
+            // 先按中文设；设不上就退回系统默认语言，并把两项结果都记下来
+            val zh = e.setLanguage(Locale.SIMPLIFIED_CHINESE)
+            AppLog.info(
+                "朗读",
+                "引擎就绪：默认引擎=${e.defaultEngine}｜引擎数=${e.engines?.size ?: 0}" +
+                    "｜中文可用性=$zh（2=完全可用 1=仅语言 0=仅语言区 -1=缺数据 -2=不支持）",
+            )
+            if (zh == TextToSpeech.LANG_MISSING_DATA || zh == TextToSpeech.LANG_NOT_SUPPORTED) {
+                val fallback = e.setLanguage(Locale.getDefault())
+                ttsUnusable = true
+                AppLog.warn(
+                    "朗读",
+                    "中文语音包不可用（$zh），已退回系统默认语言（结果=$fallback）",
+                )
+            } else {
+                ttsUnusable = false
+            }
+        }
+        ttsHolder[0] = engine
+        ttsRef.value = engine
+        onDispose {
+            runCatching { engine.stop() }
+            runCatching { engine.shutdown() }
+            ttsHolder[0] = null
+            ttsRef.value = null
+            speaking = false
+        }
+    }
+
+    // —— 撤销 / 重做（对齐小米笔记编辑器工具栏里的「撤销 / 重做」）——
+    // 以「标题+正文+清单」为一份快照，输入停顿 600ms 记一次；撤销/重做就是在这串快照里前后移动。
+    val undoStack = remember(noteId) { mutableStateListOf<EditorSnapshot>() }
+    val redoStack = remember(noteId) { mutableStateListOf<EditorSnapshot>() }
+    var lastSnapshot by remember(noteId) { mutableStateOf(EditorSnapshot(note.title, note.content, note.todos)) }
+    var applyingHistory by remember(noteId) { mutableStateOf(false) }
+    val canUndo = undoStack.isNotEmpty()
+    val canRedo = redoStack.isNotEmpty()
+
+    fun applySnapshot(snapshot: EditorSnapshot) {
+        applyingHistory = true
+        title = snapshot.title
+        contentValue = TextFieldValue(snapshot.content, TextRange(snapshot.content.length))
+        todos = snapshot.todos
+    }
+
+    LaunchedEffect(noteId, title, content, todos) {
+        if (applyingHistory) {
+            applyingHistory = false
+            return@LaunchedEffect
+        }
+        delay(600)
+        val current = EditorSnapshot(title, content, todos)
+        if (current != lastSnapshot) {
+            undoStack.add(lastSnapshot)
+            if (undoStack.size > 120) undoStack.removeAt(0)
+            redoStack.clear()
+            lastSnapshot = current
+        }
+    }
+
+    LaunchedEffect(noteId, title, content, todos) {
+        delay(400)
+        // 先看一眼「改之前」和「现在」有没有差 —— 有差才是真改动，
+        // 真改动才值得记一条历史版本（打开笔记什么都没干不该产生版本）。
+        val before = repo.findNote(noteId)
+        val changed = before != null &&
+            (before.title != title || before.content != content || before.todos != todos)
+        repo.updateNote(noteId) { it.copy(title = title, content = content, todos = todos) }
+        savedAt = System.currentTimeMillis()
+        if (changed) repo.maybePushRevision(noteId)
+    }
+
+    // —— 正文的 Markdown 渲染 ——
+    // 正文仍然存纯文本（`**粗**`、`## 标题`、`- 列表`…），只是**画的时候**把标记变成样式：
+    // 加粗真的变粗、`## ` 之后变大变粗、标记符号本身缩小淡化、`~~删~~` 加删除线……
+    // 好处是存储格式一点没动（Markdown 导出/导入照旧），但看着像富文本。
+    val markdownRendering = settings.markdownRendering
+
+    // —— 正文里的链接 ——
+    // 把正文里所有 http(s) 链接的位置算出来（正文一变就重算）：
+    //  · 用来把它们画成主题色 + 下划线（照着链接的样子画，让人知道可以点）
+    //  · 点中链接时直接在外部打开（不消费事件，光标定位照常工作）
+    val linkRanges = remember(content) { httpLinkRanges(content) }
+    fun openLink(url: String) {
+        val ok = runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.isSuccess
+        if (!ok) showSnackbar("这台机器上没有能打开链接的应用")
+        AppLog.info("编辑器", if (ok) "打开链接 $url" else "打开链接失败 $url")
+    }
+
+    // —— 查找与替换 ——
+    // 匹配表放在这里算：正文参数在下面（BasicTextField）要用它做高亮，
+    // 所以必须先于那些使用点声明；内容或关键词一变就重算，不在每帧算。
+    val findMatches = remember(content, findQuery) {
+        if (findQuery.isEmpty()) emptyList() else {
+            val out = mutableListOf<IntRange>()
+            var from = content.indexOf(findQuery)
+            while (from >= 0) {
+                out.add(from until (from + findQuery.length))
+                val next = from + findQuery.length
+                if (next <= from) break
+                from = content.indexOf(findQuery, next)
+            }
+            out
+        }
+    }
+
+    // 提醒要用通知，Android 13+ 需要先申请通知权限
+    val notifPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
+    fun ensureNotifPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    // —— 拍照插入 ——
+    // 用系统相机（Intent 委派，不需要 CAMERA 权限）：先建一个临时文件，
+    // 通过 FileProvider 给它一个 content:// 地址交给相机；拍完把文件导进笔记附件。
+    val cameraFile = remember(noteId) { mutableStateOf<java.io.File?>(null) }
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val file = cameraFile.value
+        cameraFile.value = null
+        if (!ok || file == null || !file.exists()) {
+            file?.delete()
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            val name = withContext(Dispatchers.IO) {
+                runCatching {
+                    file.inputStream().use { input -> repo.importImage(input, "jpg") }
+                }.getOrNull()
+            }
+            file.delete()
+            if (name != null) {
+                repo.addImageToNote(noteId, name)
+                showSnackbar("已拍下并插入")
+            } else {
+                showSnackbar("照片导入失败")
+            }
+        }
+    }
+
+    fun launchCamera() {
+        val dir = java.io.File(context.cacheDir, "camera").apply { if (!exists()) mkdirs() }
+        val file = java.io.File(dir, "photo-${System.currentTimeMillis()}.jpg")
+        val uri = runCatching {
+            androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.logs", file)
+        }.getOrNull()
+        if (uri == null) {
+            showSnackbar("无法准备拍照临时文件")
+            return
+        }
+        cameraFile.value = file
+        takePicture.launch(uri)
+    }
+
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val name = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            repo.importImage(input, context.contentResolver.getType(uri))
+                        }
+                    }.getOrNull()
+                }
+                if (name != null) {
+                    repo.addImageToNote(noteId, name)
+                    showSnackbar("已添加图片")
+                } else {
+                    showSnackbar("图片导入失败")
+                }
+            }
+        }
+    }
+
+    // —— 底栏按钮：显示 / 隐藏 + 排序（入口在右上角「更多 → 底栏按钮」） ——
+    val toggleEditorBarItem: (String) -> Unit = { id ->
+        repo.updateSettings { s ->
+            s.copy(
+                editorBarHidden = if (id in s.editorBarHidden) s.editorBarHidden - id else s.editorBarHidden + id,
+            )
+        }
+    }
+    val moveEditorBarItem: (String, Int) -> Unit = { id, delta ->
+        repo.updateSettings { s ->
+            val list = editorBarFullOrder(s).toMutableList()
+            val index = list.indexOf(id)
+            val target = index + delta
+            if (index >= 0 && target in list.indices) {
+                list[index] = list[target]
+                list[target] = id
+            }
+            s.copy(editorBarOrder = list)
+        }
+    }
+
+    val customFonts by repo.fonts.collectAsState()
+    val bodyFontFamily = rememberNoteFontFamily(
+        fontIndex = note.fontIndex,
+        customFonts = customFonts,
+        fontFile = { name -> repo.fontFile(name) },
+    )
+    // 编辑器整页底色：
+    //  · 没选颜色的笔记 → 用「主页非卡片那种」页面底色（浅 #F2F2F5 / 深 #121216），
+    //    别再用纯白 —— 白得跟卡片一样，整页像一张纸；
+    //  · 选了颜色的笔记 → 仍然用它自己的颜色（那是用户特意挑的）。
+    val pageBackground = if (note.colorIndex <= 0) {
+        MiuixTheme.colorScheme.background
+    } else {
+        noteColor(note.colorIndex)
+    }
+    val placeholderColor = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.75f)
+    val bodyStyle = noteBodyTextStyle(note, bodyFontFamily).copy(color = MiuixTheme.colorScheme.onBackground)
+    val metaText = buildString {
+        append(formatChineseDateTime(note.createdAt))
+        append(" ｜ ")
+        if (note.kind == NoteKind.Todo) append("${todos.size} 项") else append("${content.length}字")
+    }
+
+    XunjiPage(
+        recordProgress = { xunjiScrollTick(scrollState) },
+        // 打字不会滚动，但顶栏糊带里的内容会变 —— 用「标题/正文/清单」的长度当信号
+        extraRecordSignal = {
+            title.length * 1_000f + content.length * 10f + todos.size * 1_000_000f
+        },
+        containerColor = Color.Transparent,
+    ) { padding ->
+        // 笔记底色铺满整个页面（含状态栏区域与屏幕底部，四周不留灰边）
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(pageBackground),
+        ) {
+            // 正文单独录一层：工具栏采样它（工具栏在这层之外，不会采到自己）
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    // 只在「滚动或内容长度变了」时重录：打字时该重录，静止时不重录（省 GPU）
+                    .layerBackdrop(
+                        bodyBackdrop,
+                        mustRecord = {
+                            val signal = xunjiScrollTick(scrollState) +
+                                title.length * 1_000f + content.length * 10f
+                            if (signal != bodyRecordProbe[0]) {
+                                bodyRecordProbe[0] = signal
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                    ),
+            ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    // 顶部让开状态栏 + 悬浮返回栏；左右是书写留白
+                    .padding(
+                        start = 22.dp,
+                        end = 22.dp,
+                        top = padding.calculateTopPadding() + 56.dp,
+                    ),
+            ) {
+
+                Box(modifier = Modifier.fillMaxWidth()) {
+                Column {
+                // —— 标题 ——
+                BasicTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = TextStyle(
+                        fontSize = 30.sp,
+                        lineHeight = 38.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onBackground,
+                    ),
+                    cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
+                    decorationBox = { inner ->
+                        Box {
+                            inner()
+                            if (title.isEmpty()) {
+                                Text(
+                                    text = "未命名笔记",
+                                    style = TextStyle(
+                                        fontSize = 30.sp,
+                                        lineHeight = 38.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = placeholderColor,
+                                    ),
+                                )
+                            }
+                        }
+                    },
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                // —— 时间 ｜ 字数 ——
+                // 「时间 ｜ 字数」是页面里的说明小字，归第 0 处（和设置页那些同一类）
+                if (!settings.hidesSmallText(SMALL_TEXT_SETTINGS)) {
+                    Text(
+                        text = metaText,
+                        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 14.sp),
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+
+                Spacer(Modifier.height(if (note.kind == NoteKind.Todo) 14.dp else 22.dp))
+
+                if (note.kind == NoteKind.Todo) {
+                    // 照小米笔记的待办行：固定宽度的勾选框列 + 无边框纯文本，行里不摆删除按钮。
+                    // 删除入口只在「正在编辑的那一行」右侧出现一个 ×，默认界面保持干净。
+                    todos.forEach { item ->
+                        val rowFocus = remember(item.id) { FocusRequester() }
+                        TodoRow(
+                            item = item,
+                            bodyStyle = bodyStyle,
+                            placeholderColor = placeholderColor,
+                            focused = focusedTodoId == item.id,
+                            requestFocus = pendingFocusTodoId == item.id,
+                            focusRequester = rowFocus,
+                            onFocusChanged = { hasFocus ->
+                                if (hasFocus) {
+                                    focusedTodoId = item.id
+                                } else if (focusedTodoId == item.id) {
+                                    focusedTodoId = null
+                                }
+                            },
+                            onFocusHandled = {
+                                if (pendingFocusTodoId == item.id) pendingFocusTodoId = null
+                            },
+                            onToggle = { done ->
+                                todos = todos.map { if (it.id == item.id) it.copy(done = done) else it }
+                            },
+                            onTextChange = { text ->
+                                todos = todos.map { if (it.id == item.id) it.copy(text = text) else it }
+                            },
+                            onDelete = {
+                                todos = todos.filterNot { it.id == item.id }
+                                if (focusedTodoId == item.id) focusedTodoId = null
+                            },
+                        )
+                    }
+
+                    // 添加清单项：与待办文本左对齐（勾选框列宽 22 + 间距 12）
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                val newItem = TodoItem(id = java.util.UUID.randomUUID().toString())
+                                todos = todos + newItem
+                                pendingFocusTodoId = newItem.id
+                            }
+                            .padding(top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // 「+」对齐勾选框那一列，文字对齐待办文本（都是 22 + 12 的栅格）
+                        Box(
+                            modifier = Modifier.size(22.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = MiuixIcons.Symbol.Add.toImageVector(),
+                                contentDescription = "添加清单项",
+                                modifier = Modifier.size(17.dp),
+                                tint = MiuixTheme.colorScheme.primary,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = "添加清单项",
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.primary,
+                        )
+                    }
+                } else {
+                    // —— 正文（跟随该笔记的样式设置） ——
+                    BasicTextField(
+                        value = contentValue,
+                        onValueChange = { contentValue = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 300.dp)
+                            // 横滑选行：在一行文字上左右滑动 → 整行被选中（继续上下拖 → 逐行扩展），
+                            // 选区一出来，底下的划词浮层就自动浮上来（和一加笔记同一个交互）。
+                            .then(
+                                // 档位在「笔记与提醒 → 笔记编辑器」里：关 / 一行 / 整段
+                                if (settings.swipeLineSelectMode > 0) {
+                                    Modifier.xunjiSwipeLineSelect(
+                                        textState = contentValueState,
+                                        layoutState = bodyTextLayout,
+                                        // 2 = 整段（选中到空行为止），1 = 只选一行
+                                        wholeParagraph = settings.swipeLineSelectMode == 2,
+                                        onBegin = {
+                                            haptics.dragStart()
+                                            if (!bodyFocused.value) {
+                                                // 没焦点时 Compose 不画选区高亮，所以要先要焦点；
+                                                // 但这是「选行」不是「打字」，弹键盘很吵 —— 随后把它收回去。
+                                                bodyFocus.requestFocus()
+                                                scope.launch {
+                                                    delay(80)
+                                                    keyboard?.hide()
+                                                }
+                                            }
+                                            // 降噪：这个手势一次会话能触发几十次，以前用 INFO 会把
+                                            // 真正有用的记录挤出去（上次日志 1/8 行都是它）。改成 DEBUG。
+                                            AppLog.debug("划词", "横滑选行")
+                                        },
+                                        onLineStep = { haptics.step() },
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            // 点正文里的链接 → 外部打开。刻意**不消费**事件：
+                            // 光标定位、长按选词、横滑选行都照常，我们只额外看一眼点的是不是链接。
+                            .pointerInput(linkRanges) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    var moved = false
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) break
+                                        if ((change.position - down.position).getDistance() >
+                                            viewConfiguration.touchSlop
+                                        ) {
+                                            moved = true
+                                        }
+                                    }
+                                    // 只有原地一下才算点击（拖动、选词都不算）
+                                    if (!moved) {
+                                        val layout = bodyTextLayout.value
+                                        if (layout != null && linkRanges.isNotEmpty()) {
+                                            val offset = layout.getOffsetForPosition(down.position)
+                                            linkRanges.firstOrNull { offset in it }?.let { range ->
+                                                openLink(content.substring(range.first, range.last + 1))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .focusRequester(bodyFocus)
+                            .onFocusChanged { bodyFocused.value = it.isFocused },
+                        // onTextLayout 是 BasicTextField 的参数，不是 Modifier 的扩展
+                        onTextLayout = { bodyTextLayout.value = it },
+                        // 三层样式叠一起（都只改「怎么画」，不改文本、不动选区偏移）：
+                        //  1) Markdown 标记（可关）  2) 正文链接（主题色 + 下划线）  3) 查找命中底色
+                        visualTransformation = if (
+                            markdownRendering ||
+                            linkRanges.isNotEmpty() ||
+                            (showFind && findQuery.isNotEmpty())
+                        ) {
+                            MatchHighlightTransformation(
+                                ranges = if (showFind) findMatches else emptyList(),
+                                activeIndex = findCursor,
+                                normalColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.20f),
+                                activeColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                linkRanges = linkRanges,
+                                linkColor = MiuixTheme.colorScheme.primary,
+                                markdown = markdownRendering,
+                                markerColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                quoteColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                dimColor = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
+                                baseFontSizeSp = bodyStyle.fontSize.value,
+                            )
+                        } else {
+                            VisualTransformation.None
+                        },
+                        textStyle = bodyStyle,
+                        cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
+                        decorationBox = { inner ->
+                            Box {
+                                inner()
+                                if (content.isEmpty()) {
+                                    Text(
+                                        text = "开始书写",
+                                        style = bodyStyle.copy(color = placeholderColor),
+                                    )
+                                }
+                            }
+                        },
+                    )
+                }
+
+                // —— 已插入的图片 ——
+                if (note.images.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    note.images.chunked(3).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            row.forEach { name ->
+                                NoteImage(
+                                    file = repo.imageFile(name),
+                                    modifier = Modifier.weight(1f).aspectRatio(1f),
+                                    onClick = { previewImage = name },
+                                )
+                            }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+
+                }
+                }
+
+                // 给底部悬浮工具栏 + 键盘留出空间
+                Spacer(Modifier.height(150.dp))
+            }
+            }
+
+            // —— 底部悬浮工具栏：可按「右上角 更多 → 底栏按钮」隐藏 / 排序 ——
+            // imePadding 让它在键盘弹出时浮在键盘上面
+            // 兜底：万一设置的隐藏项把底栏清空了，回落到默认那排，不要让悬浮底栏凭空消失
+            // —— 划词浮层：选中文字后贴底浮起来的那排（对齐一加笔记的用法） ——
+            // 位置和底部工具栏同一处：键盘收起时贴屏幕底部，键盘弹出时浮在键盘上方；
+            // 选中期间它顶掉底部工具栏，选完（点一下空白收起选区）工具栏再回来。
+            val editingText = contentValue.text
+            val rawSelection = contentValue.selection
+            val selStart = rawSelection.min.coerceIn(0, editingText.length)
+            val selEnd = rawSelection.max.coerceIn(0, editingText.length)
+            val selectedText = editingText.substring(selStart, selEnd)
+            val hasSelection = selEnd > selStart
+            // 选区一没就退出「格式」排，免得下次选中还停在上一次的状态
+            LaunchedEffect(hasSelection) { if (!hasSelection) formatMode = false }
+
+            fun replaceSelectionAt(start: Int, end: Int, replacement: String) {
+                contentValue = TextFieldValue(
+                    editingText.substring(0, start) + replacement + editingText.substring(end),
+                    TextRange(start, start + replacement.length),
+                )
+            }
+            // 行内包裹：再点一次同样的格式就取消（**粗** → 粗）
+            fun wrapSelection(mark: String) {
+                val removing = selectedText.length >= mark.length * 2 &&
+                    selectedText.startsWith(mark) &&
+                    selectedText.endsWith(mark)
+                val wrapped = if (removing) {
+                    selectedText.substring(mark.length, selectedText.length - mark.length)
+                } else {
+                    mark + selectedText + mark
+                }
+                contentValue = TextFieldValue(
+                    editingText.substring(0, selStart) + wrapped + editingText.substring(selEnd),
+                    TextRange(selStart, selStart + wrapped.length),
+                )
+                // 使用内容检测：把「改之前 → 改之后」原样记下来，
+                // 生效没生效、有没有误伤别的地方，看日志一眼就能定。
+                AppLog.info(
+                    "划词",
+                    "行内格式 ${markName(mark)} ${if (removing) "取消" else "加上"}" +
+                        "｜选区 $selStart..$selEnd｜「${brief(selectedText)}」→「${brief(wrapped)}」",
+                )
+            }
+            // 整行格式：把选区覆盖到的每一行整体加/去前缀
+            fun prefixSelectionLines(prefix: String) {
+                var start = selStart
+                while (start > 0 && editingText[start - 1] != '\n') start--
+                var end = selEnd
+                while (end < editingText.length && editingText[end] != '\n') end++
+                val lines = editingText.substring(start, end).split('\n')
+                val allPrefixed = lines.all { it.startsWith(prefix) }
+                val block = lines.joinToString("\n") { line ->
+                    when {
+                        allPrefixed -> line.removePrefix(prefix)
+                        line.isBlank() -> line
+                        line.startsWith(prefix) -> line
+                        else -> prefix + line
+                    }
+                }
+                contentValue = TextFieldValue(
+                    editingText.substring(0, start) + block + editingText.substring(end),
+                    TextRange(start, start + block.length),
+                )
+                // 使用内容检测：这次动了几行、每行原来是啥、变成啥，逐行记清楚。
+                // 尤其「加去混用」的情况（有的行已经有前缀、有的没有）会标出来。
+                val before = lines
+                val after = block.split("\n")
+                val mismatched = before.size != after.size
+                AppLog.info(
+                    "划词",
+                    "整行格式 ${prefixName(prefix)} ${if (allPrefixed) "整体取消" else "整体加上"}" +
+                        "｜行 $start..$end｜共 ${before.size} 行" +
+                        (if (mismatched) "⚠️行数对不上" else "") +
+                        "｜" + before.zip(after).joinToString(" ／ ") { (a, b) ->
+                            if (a == b) "「${brief(a)}」未变" else "「${brief(a)}」→「${brief(b)}」"
+                        },
+                )
+            }
+            fun copySelectionToClipboard() {
+                val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                manager?.setPrimaryClip(ClipData.newPlainText("寻记", selectedText))
+            }
+            // 选中内容 → 另存一张待办清单（原笔记不动，免得手一滑把正文删了）
+            fun selectionToTodoList() {
+                val lines = selectedText.split('\n')
+                    .map { it.trim().removePrefix("-").removePrefix("*").removePrefix(">").trim() }
+                    .map { it.replace(Regex("^\\d+[.、]\\s*"), "").trim() }
+                    .filter { it.isNotBlank() }
+                if (lines.isEmpty()) return
+                // 去重：同样的内容已经有一张待办清单了就不再建第二张
+                // （防抖只能拦住「手抖连点」，隔一会儿又点一次同样内容也该拦住）。
+                val existing = repo.notes.value.firstOrNull { n ->
+                    !n.isDeleted && n.kind == NoteKind.Todo &&
+                        n.todos.map { it.text.trim() } == lines
+                }
+                if (existing != null) {
+                    AppLog.info("划词", "已有同样的待办清单，不再重复建（${lines.size} 项）")
+                    showSnackbar("已有一张一样的待办清单，没有重复建")
+                    return
+                }
+                val now = System.currentTimeMillis()
+                repo.upsert(
+                    Note(
+                        id = java.util.UUID.randomUUID().toString(),
+                        kind = NoteKind.Todo,
+                        todos = lines.map {
+                            TodoItem(id = java.util.UUID.randomUUID().toString(), text = it)
+                        },
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+                showSnackbar("已生成待办清单（${lines.size} 项）")
+            }
+            fun speakSelection() {
+                val engine = ttsRef.value
+                if (speaking) {
+                    engine?.stop()
+                    speaking = false
+                    AppLog.info("朗读", "已停止")
+                    return
+                }
+                if (engine == null || !ttsInitDone) {
+                    // 说清楚到底卡在哪：初始化还没回来 vs 初始化失败
+                    AppLog.warn(
+                        "朗读",
+                        if (engine == null) {
+                            "点朗读时引擎还没创建好"
+                        } else {
+                            "点朗读时引擎初始化未完成（status=$ttsInitStatus，0=成功）"
+                        },
+                    )
+                    showSnackbar(
+                        if (engine == null) "语音引擎还在初始化，请稍后再点" else "语音引擎初始化失败（$ttsInitStatus）",
+                    )
+                    return
+                }
+                // 再确认一次中文可用性（有的机型初始化那一刻语言没设上）
+                val zh = engine.isLanguageAvailable(Locale.SIMPLIFIED_CHINESE)
+                if (zh < 0) {
+                    engine.setLanguage(Locale.getDefault())
+                }
+                val code = engine.speak(
+                    selectedText,
+                    TextToSpeech.QUEUE_FLUSH,
+                    null,
+                    "xunji-selection",
+                )
+                AppLog.info(
+                    "朗读",
+                    "朗读 ${selectedText.length} 字：speak 返回=$code（0=提交成功）" +
+                        "｜中文可用性=$zh｜默认引擎=${engine.defaultEngine}",
+                )
+                if (code == TextToSpeech.ERROR || ttsUnusable) {
+                    // 引擎明确拒绝 / 本机没有可用引擎 → 给一条能真正解决问题的引导
+                    AppLog.warn("朗读", "朗读失败，弹出「没有语音引擎」指引")
+                    showTtsHelp = true
+                } else {
+                    speaking = true
+                }
+            }
+
+            if (hasSelection && !showFind) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .imePadding()
+                        .navigationBarsPadding()
+                        // 尺寸与材质都跟主底栏走（见 XunjiBar）：同一处上下交替出现的几条栏
+                        // 必须长一个样，否则切换时会一跳一跳的。
+                        .padding(bottom = 12.dp)
+                        .height(XunjiBar.height)
+                        .xunjiBarSurface(bodyBackdrop)
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // 「格式」那一排是临时换出来的（点返回就收），不参与显示隐藏配置；
+                    // 主排按设置里的顺序与隐藏项渲染，全被藏了则回落到默认那排。
+                    val barIds = if (formatMode) {
+                        formatBarIds
+                    } else {
+                        selectionBarFullOrder(settings)
+                            .filter { it !in settings.selectionBarHidden }
+                            .ifEmpty { selectionBarIds }
+                    }
+                    barIds.forEach { barId ->
+                        SelectionBarButton(
+                            id = barId,
+                            speaking = speaking,
+                            onClick = {
+                                // —— 连点防抖 ——
+                                // 划词浮层的按钮大多「执行一次就有副作用」：待办会新建一张清单、
+                                // 剪切/删除会改正文。手指抖一下连点两下，就会建出两张一样的清单。
+                                // 所以同一次选中里，800ms 内再点同一个按钮直接忽略。
+                                val now = System.currentTimeMillis()
+                                if (now - lastBarActionAt < BAR_ACTION_COOLDOWN_MS) {
+                                    AppLog.info(
+                                        "划词",
+                                        "忽略连点（${selectionBarLabel(barId)}，距上次 " +
+                                            "${now - lastBarActionAt}ms）",
+                                    )
+                                    return@SelectionBarButton
+                                }
+                                lastBarActionAt = now
+
+                                // 使用内容检测：每次点划词浮层都留一条「点了什么 + 动了哪一段」，
+                                // 生效没生效、有没有误用别的功能，翻日志就能对上。
+                                // 逐条记的（含改动前后）由各分支自己补，这里只记「谁、在哪」。
+                                if (barId != "format" && barId != "back") {
+                                    AppLog.info(
+                                        "划词",
+                                        "${selectionBarLabel(barId)}｜选中 $selStart..$selEnd" +
+                                            "（${selectedText.length} 字）",
+                                    )
+                                }
+                                when (barId) {
+                                    "copy" -> {
+                                        copySelectionToClipboard()
+                                        contentValue = contentValue.copy(selection = TextRange(selEnd))
+                                        showSnackbar("已复制")
+                                    }
+                                    "cut" -> {
+                                        copySelectionToClipboard()
+                                        replaceSelectionAt(selStart, selEnd, "")
+                                        showSnackbar("已剪切")
+                                    }
+                                    "selectAll" -> contentValue = contentValue.copy(selection = TextRange(0, editingText.length))
+                                    "format" -> {
+                                        formatMode = true
+                                        // 进格式排先照一张相：选中的原文、行数、光标位置，
+                                        // 后面每次点格式都跟这条对得上，能判断有没有「选错地方」。
+                                        val lines = selectedText.split('\n')
+                                        AppLog.info(
+                                            "划词",
+                                            "打开格式排｜选区 $selStart..$selEnd｜${lines.size} 行" +
+                                                "｜原文「${brief(selectedText)}」",
+                                        )
+                                    }
+                                    "todo" -> selectionToTodoList()
+                                    "speak" -> speakSelection()
+                                    "share" -> {
+                                        NoteShare.shareText(context, title.ifBlank { "未命名笔记" }, selectedText)
+                                        contentValue = contentValue.copy(selection = TextRange(selEnd))
+                                    }
+                                    "delete" -> replaceSelectionAt(selStart, selEnd, "")
+                                    "heading" -> prefixSelectionLines("## ")
+                                    "bold" -> wrapSelection("**")
+                                    "italic" -> wrapSelection("*")
+                                    "strike" -> wrapSelection("~~")
+                                    "list" -> prefixSelectionLines("- ")
+                                    "quote" -> prefixSelectionLines("> ")
+                                    "back" -> formatMode = false
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+
+            // —— 查找与替换：匹配表在上面算好了（正文或关键词一变就重算） ——
+            // 跳到第 index 个命中：选中它 + 把它滚到看得见的地方
+            fun jumpToMatch(index: Int) {
+                val m = findMatches.getOrNull(index) ?: return
+                findCursor = index
+                contentValue = contentValue.copy(selection = TextRange(m.first, m.last + 1))
+                val layout = bodyTextLayout.value
+                if (layout != null && m.first < layout.layoutInput.text.length) {
+                    val top = runCatching { layout.getBoundingBox(m.first).top }.getOrDefault(0f)
+                    scope.launch {
+                        scrollState.animateScrollTo((scrollState.value + top).toInt().coerceAtLeast(0))
+                    }
+                }
+            }
+
+            fun replaceCurrent() {
+                val m = findMatches.getOrNull(findCursor) ?: return
+                val next = content.replaceRange(m.first, m.last + 1, replaceQuery)
+                contentValue = TextFieldValue(next, TextRange(m.first + replaceQuery.length))
+                AppLog.info("查找", "替换 1 处「$findQuery」")
+            }
+
+            fun replaceAllMatches() {
+                if (findMatches.isEmpty()) return
+                val count = findMatches.size
+                val next = content.replace(findQuery, replaceQuery)
+                contentValue = TextFieldValue(next, TextRange(next.length))
+                AppLog.info("查找", "全部替换 $count 处「$findQuery」")
+                showSnackbar("已替换 $count 处")
+            }
+
+            if (showFind) {
+                FindReplaceBar(
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    query = findQuery,
+                    onQueryChange = {
+                        findQuery = it
+                        findCursor = 0
+                    },
+                    replaceText = replaceQuery,
+                    onReplaceChange = { replaceQuery = it },
+                    matchCount = findMatches.size,
+                    currentIndex = findCursor,
+                    expanded = showReplaceRow,
+                    onToggleExpand = { showReplaceRow = !showReplaceRow },
+                    onPrev = {
+                        if (findMatches.isNotEmpty()) {
+                            jumpToMatch((findCursor - 1 + findMatches.size) % findMatches.size)
+                        }
+                    },
+                    onNext = {
+                        if (findMatches.isNotEmpty()) {
+                            jumpToMatch((findCursor + 1) % findMatches.size)
+                        }
+                    },
+                    onReplaceOne = { replaceCurrent() },
+                    onReplaceAll = { replaceAllMatches() },
+                    onClose = {
+                        showFind = false
+                        showReplaceRow = false
+                        findQuery = ""
+                        replaceQuery = ""
+                    },
+                    backdrop = bodyBackdrop,
+                )
+            }
+
+            val editorBarItems = editorBarFullOrder(settings)
+                .filter { it !in settings.editorBarHidden }
+                .ifEmpty { editorBarItemIds }
+                // 一排最多 5 个：再多就挤到一起了（想显示别的就去「底栏按钮」里取舍）
+                .take(EDITOR_BAR_MAX)
+            // 查找面板和底部工具栏占同一处，查找时让工具栏退场
+            if (!hasSelection && !showFind) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .imePadding()
+                        .navigationBarsPadding()
+                        .padding(bottom = 12.dp)
+                        // 尺寸与材质都跟主底栏走（见 XunjiBar）
+                        .height(XunjiBar.height)
+                        .xunjiBarSurface(bodyBackdrop)
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    editorBarItems.forEach { barId ->
+                        when (barId) {
+                            "style" -> IconButton(
+                                onClick = {
+                                    haptics.tap()
+                                    showStyleSheet = true
+                                },
+                                backgroundColor = Color.Transparent,
+                                minWidth = 48.dp,
+                                minHeight = 48.dp,
+                            ) {
+                                Icon(
+                                    imageVector = MiuixIcons.Symbol.EditSubtitle.toImageVector(),
+                                    contentDescription = "样式",
+                                    modifier = Modifier.size(22.dp),
+                                    tint = MiuixTheme.colorScheme.onSurface,
+                                )
+                            }
+
+                            "pin" -> IconButton(
+                                onClick = {
+                                    haptics.toggle(!note.pinned)
+                                    repo.setPinned(noteId, !note.pinned)
+                                    showSnackbar(if (note.pinned) "已取消置顶" else "已置顶")
+                                },
+                                backgroundColor = Color.Transparent,
+                                minWidth = 48.dp,
+                                minHeight = 48.dp,
+                            ) {
+                                Icon(
+                                    imageVector = (
+                                        if (note.pinned) MiuixIcons.Symbol.Unpin else MiuixIcons.Symbol.Pin
+                                        ).toImageVector(),
+                                    contentDescription = if (note.pinned) "取消置顶" else "置顶",
+                                    modifier = Modifier.size(22.dp),
+                                    tint = if (note.pinned) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                                )
+                            }
+
+                            "image" -> IconButton(
+                                onClick = {
+                                    haptics.tap()
+                                    pickImage.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                backgroundColor = Color.Transparent,
+                                minWidth = 48.dp,
+                                minHeight = 48.dp,
+                            ) {
+                                Icon(
+                                    imageVector = MiuixIcons.Symbol.Photos.toImageVector(),
+                                    contentDescription = "图片",
+                                    modifier = Modifier.size(22.dp),
+                                    tint = MiuixTheme.colorScheme.onSurface,
+                                )
+                            }
+
+                            "tag" -> IconButton(
+                                onClick = {
+                                    haptics.tap()
+                                    tagInput = ""
+                                    showTagSheet = true
+                                },
+                                backgroundColor = Color.Transparent,
+                                minWidth = 48.dp,
+                                minHeight = 48.dp,
+                            ) {
+                                Icon(
+                                    imageVector = MiuixIcons.Symbol.Bookmark.toImageVector(),
+                                    contentDescription = "标签",
+                                    // 这条已经有标签就用主题色点一下，一眼看得出
+                                    tint = if (note.tags.isNotEmpty()) {
+                                        MiuixTheme.colorScheme.primary
+                                    } else {
+                                        MiuixTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+
+                            else -> Unit
+                        }
+                    }
+                }
+            }
+
+            // —— 沉浸式顶部：返回 / 更多（无底色；上滑时顶部渐进模糊） ——
+            Box(modifier = Modifier.align(Alignment.TopStart)) {
+                XunjiTopBarBandHost(
+                    enabled = settings.progressiveBlur,
+                    progress = { blurProgress.value },
+                    // 关掉模糊时顶栏铺笔记底色（编辑器整页都是有色的，不能用页面默认底色）
+                    disabledBackground = pageBackground,
+                ) {
+                    Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(start = 6.dp, end = 12.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = { nav.pop() },
+                        backgroundColor = Color.Transparent,
+                        minWidth = 40.dp,
+                        minHeight = 40.dp,
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.Back.toImageVector(),
+                            contentDescription = "返回",
+                            modifier = Modifier.size(22.dp),
+                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                        Spacer(Modifier.weight(1f))
+                        // —— 顶栏右侧：两组（对齐小米笔记）——
+                        // 键盘弹出（编辑中）→ 撤销 / 重做 / ✓ 完成 三颗
+                        // 键盘收起（不编辑）→ 分享 / 更多 两颗
+                        if (imeVisible) {
+                            IconButton(
+                                onClick = {
+                                    haptics.tap()
+                                    val prev = undoStack.removeLastOrNull() ?: return@IconButton
+                                    redoStack.add(lastSnapshot)
+                                    lastSnapshot = prev
+                                    applySnapshot(prev)
+                                },
+                                backgroundColor = Color.Transparent,
+                                minWidth = 40.dp,
+                                minHeight = 40.dp,
+                                enabled = canUndo,
+                            ) {
+                                Icon(
+                                    imageVector = MiuixIcons.Symbol.Undo.toImageVector(),
+                                    contentDescription = "撤销",
+                                    modifier = Modifier.size(24.dp),
+                                    tint = if (canUndo) {
+                                        MiuixTheme.colorScheme.onSurface
+                                    } else {
+                                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    },
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            IconButton(
+                                onClick = {
+                                    haptics.tap()
+                                    val next = redoStack.removeLastOrNull() ?: return@IconButton
+                                    undoStack.add(lastSnapshot)
+                                    lastSnapshot = next
+                                    applySnapshot(next)
+                                },
+                                backgroundColor = Color.Transparent,
+                                minWidth = 40.dp,
+                                minHeight = 40.dp,
+                                enabled = canRedo,
+                            ) {
+                                Icon(
+                                    imageVector = MiuixIcons.Symbol.Redo.toImageVector(),
+                                    contentDescription = "重做",
+                                    modifier = Modifier.size(24.dp),
+                                    tint = if (canRedo) {
+                                        MiuixTheme.colorScheme.onSurface
+                                    } else {
+                                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    },
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(8.dp))
+                            IconButton(
+                                onClick = {
+                                    haptics.tap()
+                                    repo.updateNote(noteId) { it.copy(title = title, content = content, todos = todos) }
+                                    savedAt = System.currentTimeMillis()
+                                    showSnackbar("已保存")
+                                    nav.pop()
+                                },
+                                backgroundColor = Color.Transparent,
+                                minWidth = 40.dp,
+                                minHeight = 40.dp,
+                            ) {
+                                Icon(
+                                    imageVector = MiuixIcons.Symbol.Ok.toImageVector(),
+                                    contentDescription = "完成",
+                                    modifier = Modifier.size(26.dp),
+                                    tint = MiuixTheme.colorScheme.onSurface,
+                                )
+                            }
+                        } else {
+                            // —— 分享 / 更多 —— 常驻（这两颗一起显示） ——
+                            IconButton(
+                                onClick = {
+                                    haptics.tap()
+                                    showShareSheet = true
+                                },
+                                backgroundColor = Color.Transparent,
+                                minWidth = 40.dp,
+                                minHeight = 40.dp,
+                            ) {
+                                Icon(
+                                    imageVector = MiuixIcons.Symbol.Share.toImageVector(),
+                                    contentDescription = "分享",
+                                    modifier = Modifier.size(24.dp),
+                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            IconButton(
+                                onClick = {
+                                    haptics.tap()
+                                    showSheet = true
+                                },
+                                backgroundColor = Color.Transparent,
+                                minWidth = 40.dp,
+                                minHeight = 40.dp,
+                            ) {
+                                Icon(
+                                    imageVector = MiuixIcons.Symbol.More.toImageVector(),
+                                    contentDescription = "更多",
+                                    modifier = Modifier.size(24.dp),
+                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                        }
+                }
+                }
+            }
+        }
+
+        // —— 分享笔记：小米那三种方式（分享文本 / 分享为图片 / 以 Markdown 分享） ——
+        XunjiBottomSheet(
+            show = showShareSheet,
+            onDismissRequest = { showShareSheet = false },
+            title = "分享笔记",
+            insideMargin = DpSize(0.dp, 0.dp),
+        ) {
+            val hasText = title.isNotBlank() || content.isNotBlank() ||
+                (note.kind == NoteKind.Todo && todos.any { it.text.isNotBlank() })
+            val shareHeader = MiuixTheme.colorScheme.primary.toArgb()
+            val shareBody = MiuixTheme.colorScheme.onBackground.toArgb()
+            val shareBg = noteColor(note.colorIndex).toArgb()
+            val plain = NoteShare.toPlainText(
+                title = title,
+                content = content,
+                todos = todos,
+                tags = note.tags,
+                isTodo = note.kind == NoteKind.Todo,
+                images = note.images.size,
+            )
+            Column {
+                Text(
+                    text = "请选择分享方式",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(start = 20.dp, bottom = 10.dp),
+                )
+                SettingsCard {
+                    BasicComponent(
+                        title = "分享文本",
+                        startAction = {
+                            Icon(
+                                imageVector = MiuixIcons.Symbol.Share.toImageVector(),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        onClick = {
+                            showShareSheet = false
+                            if (!hasText) {
+                                showSnackbar("笔记内无文字，请尝试以其他格式分享")
+                            } else {
+                                NoteShare.shareText(context, title.ifBlank { "未命名笔记" }, plain)
+                            }
+                        },
+                    )
+                    BasicComponent(
+                        title = "以 Markdown 格式分享",
+                        startAction = {
+                            Icon(
+                                imageVector = MiuixIcons.Symbol.EditSubtitle.toImageVector(),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        onClick = {
+                            showShareSheet = false
+                            val markdown = NoteShare.toMarkdown(
+                                title = title,
+                                content = content,
+                                todos = todos,
+                                tags = note.tags,
+                                isTodo = note.kind == NoteKind.Todo,
+                            )
+                            if (!hasText) {
+                                showSnackbar("笔记内无文字，请尝试以其他格式分享")
+                            } else if (!NoteShare.shareMarkdownFile(context, title.ifBlank { "未命名笔记" }, markdown)) {
+                                showSnackbar("分享失败，请重试")
+                            }
+                        },
+                    )
+                    BasicComponent(
+                        title = "分享为图片",
+                        startAction = {
+                            Icon(
+                                imageVector = MiuixIcons.Symbol.Photos.toImageVector(),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        onClick = {
+                            showShareSheet = false
+                            showSnackbar("正在生成图片…")
+                            val imageBody = if (note.kind == NoteKind.Todo) {
+                                todos.joinToString("\n") { if (it.done) "☑ " else "☐ " + it.text }
+                            } else {
+                                content.ifBlank { " " }
+                            }
+                            scope.launch {
+                                val ok = withContext(Dispatchers.Default) {
+                                    NoteShare.shareImage(
+                                        context = context,
+                                        title = title.ifBlank { "未命名笔记" },
+                                        bodyText = imageBody,
+                                        bgColor = shareBg,
+                                        headerColor = shareHeader,
+                                        textColor = shareBody,
+                                    )
+                                }
+                                if (!ok) showSnackbar("图片生成失败，请重试")
+                            }
+                        },
+                    )
+                }
+                Spacer(Modifier.height(40.dp))
+            }
+        }
+
+        // —— 笔记操作 ——
+        XunjiBottomSheet(
+            show = showSheet,
+            onDismissRequest = { showSheet = false },
+            title = "笔记操作",
+            insideMargin = DpSize(0.dp, 0.dp),
+        ) {
+            Column {
+                SettingsCard {
+                BasicComponent(
+                    title = if (note.starred) "取消收藏" else "加入收藏",
+                    startAction = {
+                        Icon(
+                            imageVector = (if (note.starred) MiuixIcons.Symbol.Unstar else MiuixIcons.Symbol.Starred).toImageVector(),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = {
+                        repo.setStarred(noteId, !note.starred)
+                        showSheet = false
+                    },
+                )
+                BasicComponent(
+                    title = "拍照插入图片",
+                    startAction = {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.Photos.toImageVector(),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = {
+                        showSheet = false
+                        launchCamera()
+                    },
+                )
+                BasicComponent(
+                    title = "查找与替换",
+                    startAction = {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.Search.toImageVector(),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = {
+                        showSheet = false
+                        findQuery = ""
+                        replaceQuery = ""
+                        findCursor = 0
+                        showFind = true
+                    },
+                )
+                // 版本历史关掉之后，这个入口也一起收起来 ——
+                // 点进去只会看到空列表（一条版本都不会再记），留在菜单里是白占一行。
+                if (settings.revisionEnabled) {
+                    BasicComponent(
+                        title = "版本历史",
+                        summary = "共 ${repo.revisionCount(noteId)} 个版本",
+                        startAction = {
+                            Icon(
+                                imageVector = MiuixIcons.Symbol.Undo.toImageVector(),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        onClick = {
+                            showSheet = false
+                            nav.push(Route.NoteHistory(noteId))
+                        },
+                    )
+                }
+                BasicComponent(
+                    title = "导出为 PDF",
+                    startAction = {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.Download.toImageVector(),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = {
+                        showSheet = false
+                        val name = NoteShare.exportPdf(
+                            context = context,
+                            title = title,
+                            content = content,
+                            todos = todos,
+                            isTodo = note.kind == NoteKind.Todo,
+                        )
+                        // 导出完顺口报一下存到了哪，省得用户去翻文件夹找
+                        if (name != null) {
+                            showSnackbar("已导出到 Download/xunji-pdf/$name")
+                        } else {
+                            showSnackbar("导出失败")
+                        }
+                    },
+                )
+                BasicComponent(
+                    title = "复制笔记",
+                    startAction = {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.Copy.toImageVector(),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = {
+                        val newId = repo.duplicate(noteId)
+                        showSheet = false
+                        if (newId != null) {
+                            showSnackbar("已创建副本")
+                            nav.push(Route.Editor(newId))
+                        }
+                    },
+                )
+
+                BasicComponent(
+                    title = if (settings.useTrash) "移到回收站" else "删除笔记",
+                    startAction = {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.Delete.toImageVector(),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = {
+                        repo.deleteNote(noteId)
+                        showSheet = false
+                        showSnackbar(if (settings.useTrash) "已移到回收站" else "已删除")
+                        nav.pop()
+                    },
+                )
+                // —— 转为待办清单 / 转为文本笔记：正文按行与待办项互转（对齐小米的「创建待办」） ——
+                BasicComponent(
+                    title = if (note.kind == NoteKind.Todo) "转为文本笔记" else "转为待办清单",
+                    startAction = {
+                        Icon(
+                            imageVector = if (note.kind == NoteKind.Todo) {
+                                MiuixIcons.Symbol.Notes.toImageVector()
+                            } else {
+                                MiuixIcons.Symbol.Tasks.toImageVector()
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = {
+                        showSheet = false
+                        if (note.kind == NoteKind.Todo) {
+                            val joined = todos.map { it.text }.filter { it.isNotBlank() }.joinToString("\n")
+                            contentValue = TextFieldValue(joined, TextRange(joined.length))
+                            todos = emptyList()
+                            repo.updateNote(noteId) {
+                                it.copy(kind = NoteKind.Text, content = joined, todos = emptyList())
+                            }
+                            showSnackbar("已转为文本笔记")
+                        } else {
+                            val lines = content.lines().map { it.trim() }.filter { it.isNotBlank() }
+                            val newTodos = if (lines.isEmpty()) {
+                                if (todos.isEmpty()) {
+                                    listOf(TodoItem(id = java.util.UUID.randomUUID().toString()))
+                                } else {
+                                    todos
+                                }
+                            } else {
+                                lines.map { TodoItem(id = java.util.UUID.randomUUID().toString(), text = it) }
+                            }
+                            todos = newTodos
+                            contentValue = TextFieldValue("")
+                            repo.updateNote(noteId) {
+                                it.copy(kind = NoteKind.Todo, todos = newTodos, content = "")
+                            }
+                            showSnackbar("已转为待办清单")
+                        }
+                    },
+                )
+                BasicComponent(
+                    title = if (note.reminderAt > 0) {
+                        "提醒时间：${formatFull(note.reminderAt)}"
+                    } else {
+                        "设置提醒"
+                    },
+                    startAction = {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.Alarm.toImageVector(),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = {
+                        showSheet = false
+                        ensureNotifPermission()
+                        val base = if (note.reminderAt > System.currentTimeMillis()) {
+                            note.reminderAt
+                        } else {
+                            System.currentTimeMillis() + 60 * 60 * 1000L   // 默认给「一小时后」
+                        }
+                        val c = java.util.Calendar.getInstance().apply { timeInMillis = base }
+                        reminderYear = c.get(java.util.Calendar.YEAR)
+                        reminderMonth = c.get(java.util.Calendar.MONTH) + 1
+                        reminderDay = c.get(java.util.Calendar.DAY_OF_MONTH)
+                        reminderStep = 1
+                    },
+                )
+                if (note.reminderAt > 0) {
+                    BasicComponent(
+                        title = "取消提醒",
+                        startAction = {
+                            Icon(
+                                imageVector = MiuixIcons.Symbol.AlarmMuted.toImageVector(),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        onClick = {
+                            showSheet = false
+                            repo.setReminder(noteId, 0L)
+                            ReminderScheduler.cancel(context, noteId)
+                            showSnackbar("已取消提醒")
+                        },
+                    )
+                }
+                BasicComponent(
+                    title = repo.folderName(note.folderId)?.let { "移动到文件夹（当前：$it）" } ?: "移动到文件夹",
+                    startAction = {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.Folder.toImageVector(),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = {
+                        showSheet = false
+                        showFolderSheet = true
+                    },
+                )
+                // 底栏已经有「标签」按钮时，这一行就收起来 —— 同一个入口不摆两处。
+                // （底栏那个排在最前面，按一下就到；这里再放一个只会让人分不清该点哪个）
+                val tagOnEditorBar = "tag" in editorBarFullOrder(settings) &&
+                    "tag" !in settings.editorBarHidden
+                if (!tagOnEditorBar) {
+                    BasicComponent(
+                        title = "标签",
+                        // 已加过就顺手把标签列出来（没加过就不摆小字）
+                        summary = note.tags.take(4).joinToString("  ") { "#$it" }.ifBlank { null },
+                        startAction = {
+                            Icon(
+                                imageVector = MiuixIcons.Symbol.Bookmark.toImageVector(),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        onClick = {
+                            showSheet = false
+                            tagInput = ""
+                            showTagSheet = true
+                        },
+                    )
+                }
+                // 和其他几行一样带左图标、不摆小字；右侧保留进入箭头（它进的是下一层）
+                BasicComponent(
+                    title = "底栏按钮",
+                    startAction = {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.Menu.toImageVector(),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = {
+                        showSheet = false
+                        showBarSheet = true
+                    },
+                )
+                Spacer(Modifier.height(12.dp))
+                }
+                Spacer(Modifier.height(10.dp))
+                // 颜色选择单独一张卡片，放到操作后面
+                SettingsCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (index in 0..6) {
+                        val selected = note.colorIndex == index
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(noteColor(index))
+                                .clickable {
+                                    repo.setColor(noteId, index)
+                                    showSheet = false
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (selected) {
+                                Icon(
+                                    imageVector = MiuixIcons.Symbol.Ok.toImageVector(),
+                                    contentDescription = "已选",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MiuixTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+                }
+                // 颜色卡离弹层底部留出一段，别贴底
+                Spacer(Modifier.height(40.dp))
+            }
+        }
+
+        // —— 底栏按钮：显示 / 隐藏 + 长按拖动排序（和外观页的「底栏标签」同一套） ——
+        XunjiBottomSheet(
+            show = showBarSheet,
+            onDismissRequest = { showBarSheet = false },
+            title = "底栏按钮",
+            insideMargin = DpSize(0.dp, 0.dp),
+        ) {
+            Column {
+                Spacer(Modifier.height(4.dp))
+                ToggleOrderList(
+                    items = editorBarFullOrder(settings).map { barId ->
+                        ToggleOrderItem(barId, editorBarLabel(barId), editorBarIcon(barId))
+                    },
+                    hidden = settings.editorBarHidden,
+                    onToggle = toggleEditorBarItem,
+                    onMove = moveEditorBarItem,
+                    // 明确写出上限，免得用户以为隐藏了没用
+                    hint = "按住上下拖动排序；一排最多显示 $EDITOR_BAR_MAX 个",
+                )
+                Spacer(Modifier.height(40.dp))
+            }
+        }
+
+        // —— 样式面板 ——
+        XunjiBottomSheet(
+            show = showStyleSheet,
+            onDismissRequest = { showStyleSheet = false },
+            title = "样式",
+            insideMargin = DpSize(0.dp, 0.dp),
+        ) {
+            // 每个分组一张卡片（和全软件一致）
+            Column {
+                SettingsCard {
+                    StyleOptionRow(
+                        title = "正文字号",
+                        options = bodySizeLabels,
+                        selectedIndex = note.bodySizeIndex.coerceIn(0, bodySizeLabels.lastIndex),
+                        onSelect = { index -> repo.updateNote(noteId) { it.copy(bodySizeIndex = index) } },
+                    )
+                }
+                SettingsCard {
+                    StyleOptionRow(
+                        title = "行距",
+                        options = lineHeightLabels,
+                        selectedIndex = note.lineHeightIndex.coerceIn(0, lineHeightLabels.lastIndex),
+                        onSelect = { index -> repo.updateNote(noteId) { it.copy(lineHeightIndex = index) } },
+                    )
+                }
+                SettingsCard {
+                    StyleOptionRow(
+                        title = "对齐",
+                        options = alignLabels,
+                        selectedIndex = note.alignIndex.coerceIn(0, alignLabels.lastIndex),
+                        onSelect = { index -> repo.updateNote(noteId) { it.copy(alignIndex = index) } },
+                    )
+                }
+                SettingsCard {
+                    StyleOptionRow(
+                        title = "字体",
+                        options = fontLabelsFor(customFonts),
+                        selectedIndex = note.fontIndex.coerceIn(0, fontLabelsFor(customFonts).lastIndex),
+                        onSelect = { index -> repo.updateNote(noteId) { it.copy(fontIndex = index) } },
+                    )
+                }
+                Spacer(Modifier.height(40.dp))
+            }
+        }
+
+        // —— 选择文件夹 ——
+        XunjiBottomSheet(
+            show = showFolderSheet,
+            onDismissRequest = { showFolderSheet = false },
+            title = "移动到文件夹",
+            insideMargin = DpSize(0.dp, 0.dp),
+        ) {
+            Column {
+                BasicComponent(
+                    title = "不分组",
+                    onClick = {
+                        repo.setFolder(noteId, null)
+                        showFolderSheet = false
+                        showSnackbar("已移出文件夹")
+                    },
+                )
+                folders.forEach { folder ->
+                    BasicComponent(
+                        title = folder.name,
+                        summary = "${repo.noteCountInFolder(folder.id)} 条笔记",
+                        onClick = {
+                            repo.setFolder(noteId, folder.id)
+                            showFolderSheet = false
+                            showSnackbar("已移动到「${folder.name}」")
+                        },
+                    )
+                }
+                val noFolderHint = smallHint(
+                    settings,
+                    "还没有文件夹，可以到「设置 → 文件夹分组」里新建一个",
+                )
+                if (folders.isEmpty() && noFolderHint != null) {
+                    Text(
+                        text = noFolderHint,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
+                    )
+                }
+                Spacer(Modifier.height(32.dp))
+            }
+        }
+
+        // —— 提醒时间：先选日期，再选时间（MIUI 风格滚轮，跟应用主题一致） ——
+        XunjiDatePickerDialog(
+            show = reminderStep == 1,
+            initialMillis = if (note.reminderAt > System.currentTimeMillis()) {
+                note.reminderAt
+            } else {
+                System.currentTimeMillis() + 60 * 60 * 1000L
+            },
+            onDismiss = { reminderStep = 0 },
+            onConfirm = { y, m, d ->
+                reminderYear = y
+                reminderMonth = m
+                reminderDay = d
+                reminderStep = 2
+            },
+        )
+        XunjiTimePickerDialog(
+            show = reminderStep == 2,
+            initialHour = 9,
+            initialMinute = 0,
+            onDismiss = { reminderStep = 0 },
+            onConfirm = { hour, minute ->
+                reminderStep = 0
+                val cal = java.util.Calendar.getInstance()
+                cal.set(reminderYear, reminderMonth - 1, reminderDay, hour, minute, 0)
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                val at = cal.timeInMillis
+                if (at <= System.currentTimeMillis()) {
+                    showSnackbar("请选一个将来的时间")
+                } else {
+                    repo.setReminder(noteId, at)
+                    repo.findNote(noteId)?.let { ReminderScheduler.schedule(context, it) }
+                    showSnackbar("已设定提醒")
+                }
+            },
+        )
+
+        // —— 朗读不可用时的指引 ——
+        // 本机没装 TTS 引擎时，唯一出路是去系统里装一个（小米的「文字转语音」多半被精简了）。
+        XunjiDialog(
+            show = showTtsHelp,
+            title = "这台手机没有语音引擎",
+            summary = "「朗读」要用系统的文字转语音服务，而本机没有可用的中文语音引擎。" +
+                "到系统设置里装一个（或启用被停用的「文字转语音」）之后就能用了。",
+            onDismissRequest = { showTtsHelp = false },
+        ) {
+            ConfirmButtons(
+                confirmText = "去系统设置",
+                cancelText = "知道了",
+                onConfirm = {
+                    showTtsHelp = false
+                    val opened = runCatching {
+                        context.startActivity(
+                            Intent("com.android.settings.TTS_SETTINGS")
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }.isSuccess
+                    if (!opened) {
+                        runCatching {
+                            context.startActivity(
+                                Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    }
+                    AppLog.info("朗读", "已跳转系统语音设置")
+                },
+                onCancel = { showTtsHelp = false },
+            )
+        }
+
+        // —— 图片预览：全屏查看，可双指缩放 / 双击放大 / 拖动看细节 ——
+        val preview = previewImage
+        if (preview != null) {
+            ImageViewerDialog(
+                file = repo.imageFile(preview),
+                onClose = { previewImage = null },
+                onDelete = {
+                    repo.removeImageFromNote(noteId, preview)
+                    previewImage = null
+                    showSnackbar("已删除图片")
+                },
+            )
+        }
+
+        // —— 标签：给这条笔记加/删标签（标签页就是按这里的标签聚合的）——
+        XunjiBottomSheet(
+            show = showTagSheet,
+                onDismissRequest = {
+                    showTagSheet = false
+                    tagInput = ""
+                },
+                title = "标签",
+            insideMargin = DpSize(0.dp, 0.dp),
+        ) {
+            // 这段只有面板真的显示时才会被组合（Miuix 在不可见时不组合内容），
+            // 所以把「用过的标签」这种小计算放在这里，平时不花代价。
+            // 另外保留 show=false 的关闭动画，不要用 if 把它包起来（那样会瞬间消失）。
+            val usedTags = repo.notes.value
+                .filter { !it.isDeleted && it.id != noteId }
+                .flatMap { it.tags }
+                .distinct()
+            Column {
+                Spacer(Modifier.height(4.dp))
+                TagEditorPanel(
+                    input = tagInput,
+                    onInputChange = { tagInput = it },
+                    existingTags = note.tags,
+                    usedTags = usedTags,
+                        onApply = { tags ->
+                            repo.setTags(noteId, (note.tags + tags).distinct())
+                            showSnackbar("已添加标签 ${tags.joinToString(" ") { "#$it" }}")
+                        },
+                    onRemove = { tag -> repo.setTags(noteId, note.tags - tag) },
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodoRow(
+    item: TodoItem,
+    bodyStyle: TextStyle,
+    placeholderColor: Color,
+    focused: Boolean,
+    requestFocus: Boolean,
+    focusRequester: FocusRequester,
+    onFocusChanged: (Boolean) -> Unit,
+    onFocusHandled: () -> Unit,
+    onToggle: (Boolean) -> Unit,
+    onTextChange: (String) -> Unit,
+    onDelete: () -> Unit,
+) {
+    // 刚新增的行自动跳到它上面，接着就能打字（和小米一样）
+    LaunchedEffect(requestFocus) {
+        if (requestFocus) {
+            runCatching { focusRequester.requestFocus() }
+            onFocusHandled()
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // 勾选框：照小米的 pad_todo_edit_checkbox —— 未选是细描边的圆角方框，已选是主色填充 + 白勾
+        val boxColor = if (item.done) {
+            MiuixTheme.colorScheme.primary
+        } else {
+            MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.55f)
+        }
+        val boxShape = RoundedCornerShape(6.dp)
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(boxShape)
+                .background(if (item.done) boxColor else Color.Transparent)
+                .border(1.4.dp, boxColor, boxShape)
+                .clickable { onToggle(!item.done) },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (item.done) {
+                Icon(
+                    imageVector = MiuixIcons.Symbol.Ok.toImageVector(),
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = MiuixTheme.colorScheme.onPrimary,
+                )
+            }
+        }
+
+        Spacer(Modifier.width(12.dp))
+
+        // 文本：无边框、无标签，和小米一样是「一行纯文字」；已完成划掉并变浅
+        BasicTextField(
+            value = item.text,
+            onValueChange = onTextChange,
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester)
+                .onFocusChanged { onFocusChanged(it.isFocused) },
+            textStyle = bodyStyle.copy(
+                color = if (item.done) {
+                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                } else {
+                    MiuixTheme.colorScheme.onBackground
+                },
+                textDecoration = if (item.done) {
+                    TextDecoration.LineThrough
+                } else {
+                    TextDecoration.None
+                },
+            ),
+            cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
+            decorationBox = { inner ->
+                Box(modifier = Modifier.padding(vertical = 8.dp)) {
+                    inner()
+                    if (item.text.isEmpty()) {
+                        Text(
+                            text = "清单项",
+                            style = bodyStyle.copy(color = placeholderColor),
+                        )
+                    }
+                }
+            },
+        )
+
+        // 删除入口常驻：每一行右边都有一个淡色的 ×（之前只在光标所在行才出现，等于找不到）
+        Spacer(Modifier.width(4.dp))
+        IconButton(
+            onClick = onDelete,
+            backgroundColor = Color.Transparent,
+            minWidth = 34.dp,
+            minHeight = 34.dp,
+        ) {
+            Icon(
+                imageVector = MiuixIcons.Symbol.Close1.toImageVector(),
+                contentDescription = "删除清单项",
+                modifier = Modifier.size(16.dp),
+                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(
+                    alpha = if (focused) 0.85f else 0.45f,
+                ),
+            )
+        }
+    }
+}
+
+
+/** 编辑器的一份历史快照（撤销/重做的最小单位）。 */
+private data class EditorSnapshot(
+    val title: String,
+    val content: String,
+    val todos: List<com.xunji.note.data.TodoItem>,
+)
+
+/**
+ * 编辑器**底栏**按钮的固定候选（实际顺序以设置里的 editorBarOrder 为准）。
+ * 撤销 / 重做 / 更多 都在顶栏（撤销与重做只在有改动时出现），底栏只留这三颗。
+ */
+private val editorBarItemIds = listOf("style", "pin", "image", "tag")
+
+/**
+ * 编辑器底栏最多同时显示几个按钮。
+ *
+ * 超过就不放了 —— 5 个已经占满一行（每个 48dp + 间距），再多会挤到一起。
+ * 想显示的按钮超过这个数时，靠「底栏按钮」里隐藏其余几项来取舍。
+ */
+private const val EDITOR_BAR_MAX = 5
+
+private fun editorBarLabel(id: String): String = when (id) {
+    "undo" -> "撤销"
+    "redo" -> "重做"
+    "style" -> "样式"
+    "pin" -> "置顶"
+    "image" -> "图片"
+    "tag" -> "标签"
+    "more" -> "更多"
+    else -> id
+}
+
+/** 完整顺序：设置里没记过的新按钮补在末尾（以后再加按钮也不会丢）。 */
+private fun editorBarFullOrder(settings: AppSettings): List<String> =
+    settings.editorBarOrder.filter { it in editorBarItemIds } +
+        editorBarItemIds.filter { it !in settings.editorBarOrder }
+
+/** 底栏按钮在「底栏按钮」列表里显示的小图标。 */
+private fun editorBarIcon(id: String): ImageVector = when (id) {
+    "undo" -> MiuixIcons.Symbol.Undo.toImageVector()
+    "redo" -> MiuixIcons.Symbol.Redo.toImageVector()
+    "style" -> MiuixIcons.Symbol.EditSubtitle.toImageVector()
+    "pin" -> MiuixIcons.Symbol.Pin.toImageVector()
+    "image" -> MiuixIcons.Symbol.Photos.toImageVector()
+    "tag" -> MiuixIcons.Symbol.Bookmark.toImageVector()
+    else -> MiuixIcons.Symbol.More.toImageVector()
+}
+
+
+// —— 划词浮层的按钮 ——
+// 主排：图标 + 小字（和一加那排一个用法）
+// internal：设置页的「划词浮层按钮」也要用同一份名单来渲染开关列表
+internal val selectionBarIds =
+    listOf("copy", "cut", "selectAll", "format", "todo", "speak", "share", "delete")
+
+// 「格式」排：纯文字（正文是纯文本，格式就是往文字里写 Markdown 标记）
+private val formatBarIds = listOf("heading", "bold", "italic", "strike", "list", "quote", "back")
+
+/** 划词浮层按钮的完整顺序：设置里记过的在前，没记过的补末尾（和底栏标签同一套口径）。 */
+internal fun selectionBarFullOrder(settings: AppSettings): List<String> =
+    settings.selectionBarOrder.filter { it in selectionBarIds } +
+        selectionBarIds.filter { it !in settings.selectionBarOrder }
+
+@Composable
+private fun SelectionBarButton(
+    id: String,
+    speaking: Boolean,
+    onClick: () -> Unit,
+) {
+    val haptics = LocalXunjiHaptics.current
+    // 删除那颗用警示色，别跟旁边几颗长得一样
+    val tint = if (id == "delete") MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurface
+    val icon = selectionBarIcon(id, speaking)
+    Column(
+        modifier = Modifier
+            .width(40.dp)
+            .height(46.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable {
+                haptics.tap()
+                onClick()
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = selectionBarLabel(id),
+                modifier = Modifier.size(20.dp),
+                tint = tint,
+            )
+            Spacer(Modifier.height(3.dp))
+        }
+        Text(
+            text = selectionBarLabel(id),
+            style = MiuixTheme.textStyles.footnote1.copy(fontSize = if (icon == null) 13.sp else 10.sp),
+            color = tint,
+        )
+    }
+}
+
+internal fun selectionBarLabel(id: String): String = when (id) {
+    "copy" -> "复制"
+    "cut" -> "剪切"
+    "selectAll" -> "全选"
+    "format" -> "格式"
+    "todo" -> "待办"
+    "speak" -> "朗读"
+    "share" -> "分享"
+    "delete" -> "删除"
+    "heading" -> "标题"
+    "bold" -> "加粗"
+    "italic" -> "斜体"
+    "strike" -> "删除线"
+    "list" -> "列表"
+    "quote" -> "引用"
+    "back" -> "返回"
+    else -> id
+}
+
+internal fun selectionBarIcon(id: String, speaking: Boolean): ImageVector? = when (id) {
+    "copy" -> MiuixIcons.Symbol.Copy.toImageVector()
+    "cut" -> MiuixIcons.Symbol.Cut.toImageVector()
+    "selectAll" -> MiuixIcons.Symbol.SelectAll.toImageVector()
+    "format" -> MiuixIcons.Symbol.EditSubtitle.toImageVector()
+    "todo" -> MiuixIcons.Symbol.Tasks.toImageVector()
+    "speak" -> if (speaking) MiuixIcons.Symbol.Pause.toImageVector() else MiuixIcons.Symbol.Read.toImageVector()
+    "share" -> MiuixIcons.Symbol.Share.toImageVector()
+    "delete" -> MiuixIcons.Symbol.Delete.toImageVector()
+    // 「返回」只留文字：那一排其它项也都是纯文字，多一个 ✕ 图标反而显得突兀
+    "back" -> null
+    else -> null
+}
+
+
+/**
+ * 横滑选行（对齐一加笔记的划词方式）。
+ *
+ * 在正文**任意一行**上横向滑动（左滑右滑都认）：
+ *  · 立刻选中那一整行；
+ *  · 手指不松继续上下移动 → 选区逐行扩展；
+ *  · 松手后选区留着，底下的划词浮层（复制/剪切/格式/待办/朗读/分享/删除）自动浮上来。
+ *
+ * 为什么只认「横向为主」：页面本身是竖向滚动的，只有横向开局才不和滚动打架。
+ * 一旦判定为横向，后续 pointer change 全部 consume ——
+ * 父级 verticalScroll 收不到位移（不会一边选行一边把页面滚走），
+ * 输入框自己的「点一下定位光标」也会因手势被判成拖动而取消（不会顺手弹键盘）。
+ */
+private fun Modifier.xunjiSwipeLineSelect(
+    textState: androidx.compose.runtime.MutableState<TextFieldValue>,
+    layoutState: androidx.compose.runtime.MutableState<TextLayoutResult?>,
+    wholeParagraph: Boolean,
+    onBegin: () -> Unit,
+    onLineStep: () -> Unit,
+): Modifier = this.pointerInput(wholeParagraph) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        var travelled = Offset.Zero
+        var owning = false
+        var anchorLine = -1
+        var lastLine = -1
+
+        while (true) {
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed) break          // 松手：选区留在原地
+            travelled += (change.position - change.previousPosition)
+
+            val layout = layoutState.value
+            if (!owning) {
+                // 还没过阈值：先不表态，让输入框 / 滚动照常处理
+                if (travelled.getDistance() < viewConfiguration.touchSlop * 1.2f) continue
+                // 竖向为主 → 这是滚动手势，交还给页面
+                if (abs(travelled.x) <= abs(travelled.y)) break
+                if (layout == null || layout.lineCount <= 0) break
+                owning = true
+                anchorLine = layout.getLineForVerticalPosition(down.position.y)
+                    .coerceIn(0, layout.lineCount - 1)
+                lastLine = anchorLine
+                onBegin()
+            }
+
+            if (layout != null && layout.lineCount > 0) {
+                val currentLine = layout.getLineForVerticalPosition(change.position.y)
+                    .coerceIn(0, layout.lineCount - 1)
+                if (currentLine != lastLine) {
+                    lastLine = currentLine
+                    onLineStep()
+                }
+                val from = min(anchorLine, currentLine)
+                val to = max(anchorLine, currentLine)
+                var start = layout.getLineStart(from)
+                // visibleEnd = true：行尾的换行 / 空白不算进选区，复制出来不会多一个空行
+                var end = layout.getLineEnd(to, visibleEnd = true).coerceAtLeast(start)
+                if (wholeParagraph) {
+                    // 整段档：把「行范围」扩到段落边界（上下各吃到空行为止）
+                    val para = paragraphRange(textState.value.text, start, end)
+                    start = para.first
+                    end = para.last + 1
+                }
+                val next = textState.value.copy(selection = TextRange(start, end))
+                if (next != textState.value) textState.value = next
+            }
+            change.consume()
+        }
+    }
+}
+
+
+/**
+ * 查找命中高亮。
+ *
+ * 只改「怎么画」，不改文本本身 —— 所以 OffsetMapping.Identity 就够了
+ * （选区偏移与原文一一对应，不需要做任何映射）。
+ */
+private class MatchHighlightTransformation(
+    private val ranges: List<IntRange>,
+    private val activeIndex: Int,
+    private val normalColor: Color,
+    private val activeColor: Color,
+    /** 正文里的链接位置：画成主题色 + 下划线，让人看得出可以点。 */
+    private val linkRanges: List<IntRange> = emptyList(),
+    private val linkColor: Color = Color.Unspecified,
+    /** 是否把 Markdown 标记渲染成样式（见 applyMarkdownStyles）。 */
+    private val markdown: Boolean = false,
+    private val markerColor: Color = Color.Unspecified,
+    private val quoteColor: Color = Color.Unspecified,
+    private val dimColor: Color = Color.Unspecified,
+    private val baseFontSizeSp: Float = 16f,
+) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        if (ranges.isEmpty() && linkRanges.isEmpty() && !markdown) {
+            return TransformedText(text, OffsetMapping.Identity)
+        }
+        val builder = AnnotatedString.Builder(text)
+        // Markdown 先铺（在最底层），链接与查找高亮后加 —— 后加的样式会盖住底层的同属性
+        if (markdown) {
+            applyMarkdownStyles(
+                builder = builder,
+                text = text.text,
+                markerColor = markerColor,
+                quoteColor = quoteColor,
+                dimColor = dimColor,
+                baseFontSizeSp = baseFontSizeSp,
+            )
+        }
+        linkRanges.forEach { range ->
+            val end = (range.last + 1).coerceAtMost(text.length)
+            if (range.first in 0 until end) {
+                builder.addStyle(
+                    SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline),
+                    range.first,
+                    end,
+                )
+            }
+        }
+        ranges.forEachIndexed { index, range ->
+            val end = (range.last + 1).coerceAtMost(text.length)
+            if (range.first in 0 until end) {
+                builder.addStyle(
+                    SpanStyle(background = if (index == activeIndex) activeColor else normalColor),
+                    range.first,
+                    end,
+                )
+            }
+        }
+        return TransformedText(builder.toAnnotatedString(), OffsetMapping.Identity)
+    }
+}
+
+/**
+ * 找出正文里所有 http / https 链接的字符区间。
+ *
+ * 结尾刻意把中文标点（，。；！？、书名号括号等）排掉 ——
+ * 中文笔记里链接后面紧跟一个句号是常态，不排掉就会把句号也当成链接的一部分。
+ */
+private fun httpLinkRanges(text: String): List<IntRange> {
+    if (!text.contains("http")) return emptyList()
+    return Regex("https?://[^ ，。；：！？、（）【】「」《》]+")
+        .findAll(text)
+        .map { it.range }
+        .toList()
+}
+
+/**
+ * 全屏图片查看器：双指缩放 + 拖动 + 双击放大。
+ *
+ * 底部两个按钮：删除这张图 / 关闭。单击空白也能关（看图的常见习惯）。
+ */
+@Composable
+private fun ImageViewerDialog(
+    file: java.io.File,
+    onClose: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var imageScale by remember { mutableFloatStateOf(1f) }
+    var imageOffset by remember { mutableStateOf(Offset.Zero) }
+    val haptics = LocalXunjiHaptics.current
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF000000))
+                // 双指缩放 + 拖动：放大后才有得拖，缩到 1x 就归位
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val next = (imageScale * zoom).coerceIn(1f, 6f)
+                        imageScale = next
+                        imageOffset = if (next > 1f) imageOffset + pan else Offset.Zero
+                    }
+                }
+                // 双击放大 / 再双击还原；单击关掉
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            haptics.tap()
+                            if (imageScale > 1.2f) {
+                                imageScale = 1f
+                                imageOffset = Offset.Zero
+                            } else {
+                                imageScale = 2.5f
+                            }
+                        },
+                        onTap = { onClose() },
+                    )
+                },
+        ) {
+            NoteImage(
+                file = file,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(
+                        scaleX = imageScale,
+                        scaleY = imageScale,
+                        translationX = imageOffset.x,
+                        translationY = imageOffset.y,
+                    ),
+                contentScale = ContentScale.Fit,
+                requestedPx = 2048,
+            )
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 24.dp)
+                    .xunjiBarSurface(backdrop = null, corner = 24.dp)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "删除这张图片",
+                    style = MiuixTheme.textStyles.main,
+                    color = MiuixTheme.colorScheme.error,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable {
+                            haptics.tap()
+                            onDelete()
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+                Text(
+                    text = "关闭",
+                    style = MiuixTheme.textStyles.main,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable {
+                            haptics.tap()
+                            onClose()
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 编辑器底部的查找替换面板。
+ *
+ * 两行：第一行「关键词 + n/m + 上一条/下一条 + 展开替换 + 关闭」，
+ * 展开后第二行「替换为 + 替换 + 全部替换」。
+ * 材质和划词浮层、底部工具栏同一套（玻璃档是 SoftGlass，无材质档是卡片底色）。
+ */
+@Composable
+private fun FindReplaceBar(
+    modifier: Modifier,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    replaceText: String,
+    onReplaceChange: (String) -> Unit,
+    matchCount: Int,
+    currentIndex: Int,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onReplaceOne: () -> Unit,
+    onReplaceAll: () -> Unit,
+    onClose: () -> Unit,
+    backdrop: com.haooz.softglass.backdrop.backdrops.LayerBackdrop?,
+) {
+    val haptics = LocalXunjiHaptics.current
+    val fieldBg = MiuixTheme.colorScheme.surfaceContainerHigh
+
+    @Composable
+    fun findField(
+        value: String,
+        onValue: (String) -> Unit,
+        hint: String,
+        modifier: Modifier,
+    ) {
+        Box(
+            modifier = modifier
+                .height(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(fieldBg)
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValue,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                textStyle = MiuixTheme.textStyles.main.copy(
+                    color = MiuixTheme.colorScheme.onSurface,
+                ),
+                cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
+                decorationBox = { inner ->
+                    Box {
+                        inner()
+                        if (value.isEmpty()) {
+                            Text(
+                                text = hint,
+                                style = MiuixTheme.textStyles.main,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .imePadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 8.dp)
+            .fillMaxWidth()
+            .xunjiBarSurface(backdrop)
+            .padding(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            findField(
+                value = query,
+                onValue = onQueryChange,
+                hint = "查找",
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = if (matchCount == 0) {
+                    if (query.isEmpty()) "" else "无"
+                } else {
+                    "${currentIndex.coerceIn(0, matchCount - 1) + 1}/$matchCount"
+                },
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.width(4.dp))
+            IconButton(
+                onClick = {
+                    haptics.tap()
+                    onPrev()
+                },
+                backgroundColor = Color.Transparent,
+                minWidth = 36.dp,
+                minHeight = 40.dp,
+                enabled = matchCount > 0,
+            ) {
+                Icon(
+                    imageVector = MiuixIcons.Symbol.ExpandLess.toImageVector(),
+                    contentDescription = "上一条",
+                    modifier = Modifier.size(20.dp),
+                    tint = MiuixTheme.colorScheme.onSurface,
+                )
+            }
+            IconButton(
+                onClick = {
+                    haptics.tap()
+                    onNext()
+                },
+                backgroundColor = Color.Transparent,
+                minWidth = 36.dp,
+                minHeight = 40.dp,
+                enabled = matchCount > 0,
+            ) {
+                Icon(
+                    imageVector = MiuixIcons.Symbol.ExpandMore1.toImageVector(),
+                    contentDescription = "下一条",
+                    modifier = Modifier.size(20.dp),
+                    tint = MiuixTheme.colorScheme.onSurface,
+                )
+            }
+            IconButton(
+                onClick = {
+                    haptics.tap()
+                    onToggleExpand()
+                },
+                backgroundColor = Color.Transparent,
+                minWidth = 36.dp,
+                minHeight = 40.dp,
+            ) {
+                Icon(
+                    imageVector = MiuixIcons.Symbol.Replace.toImageVector(),
+                    contentDescription = "替换",
+                    modifier = Modifier.size(20.dp),
+                    tint = if (expanded) {
+                        MiuixTheme.colorScheme.primary
+                    } else {
+                        MiuixTheme.colorScheme.onSurface
+                    },
+                )
+            }
+            IconButton(
+                onClick = {
+                    haptics.tap()
+                    onClose()
+                },
+                backgroundColor = Color.Transparent,
+                minWidth = 36.dp,
+                minHeight = 40.dp,
+            ) {
+                Icon(
+                    imageVector = MiuixIcons.Symbol.Close1.toImageVector(),
+                    contentDescription = "关闭查找",
+                    modifier = Modifier.size(20.dp),
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+        }
+        if (expanded) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                findField(
+                    value = replaceText,
+                    onValue = onReplaceChange,
+                    hint = "替换为",
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "替换",
+                    style = MiuixTheme.textStyles.main,
+                    color = if (matchCount > 0) {
+                        MiuixTheme.colorScheme.primary
+                    } else {
+                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    },
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = matchCount > 0) {
+                            haptics.tap()
+                            onReplaceOne()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                )
+                Text(
+                    text = "全部替换",
+                    style = MiuixTheme.textStyles.main,
+                    color = if (matchCount > 0) {
+                        MiuixTheme.colorScheme.primary
+                    } else {
+                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    },
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = matchCount > 0) {
+                            haptics.tap()
+                            onReplaceAll()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+
+/**
+ * 把一个「行范围」扩到它所在的自然段（段落之间以空行分隔）。
+ *
+ * 这是「整段」档的核心：横滑落在哪一行，就把那一行所在的一整段都选上 ——
+ * 往上、往下各吃到空行（或文本开头 / 结尾）为止。
+ * 如果整篇都没有空行，那整篇就是一段，选出来就是全部 —— 这也是为什么
+ * 建议长笔记用空行分段：分段的粒度就是你横滑一次拿到的粒度。
+ */
+private fun paragraphRange(text: String, fromOffset: Int, toOffset: Int): IntRange {
+    // 每一行的起始偏移
+    val starts = ArrayList<Int>()
+    starts.add(0)
+    text.forEachIndexed { index, c -> if (c == '\n') starts.add(index + 1) }
+    if (starts.size == 1) return fromOffset.coerceAtLeast(0)..toOffset.coerceAtLeast(0)
+
+    fun lineOf(offset: Int): Int {
+        var lo = 0
+        var hi = starts.size - 1
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            if (starts[mid] <= offset) lo = mid else hi = mid - 1
+        }
+        return lo
+    }
+
+    fun lineText(i: Int): String {
+        if (i !in starts.indices) return ""
+        val end = if (i + 1 < starts.size) starts[i + 1] - 1 else text.length
+        return text.substring(starts[i], end.coerceAtMost(text.length))
+    }
+
+    var first = lineOf(fromOffset.coerceIn(0, text.length))
+    var last = lineOf(toOffset.coerceIn(0, text.length))
+    while (first > 0 && lineText(first - 1).isNotBlank()) first--
+    while (last + 1 < starts.size && lineText(last + 1).isNotBlank()) last++
+
+    val start = starts[first]
+    val end = (if (last + 1 < starts.size) starts[last + 1] - 1 else text.length) - 1
+    return start..end.coerceAtLeast(start)
+}
+
+
+/** 格式标记的中文名（写日志用，跟按钮标签一致）。 */
+private fun markName(mark: String): String = when (mark) {
+    "**" -> "加粗"
+    "*" -> "斜体"
+    "~~" -> "删除线"
+    else -> mark
+}
+
+/** 整行前缀的中文名。 */
+private fun prefixName(prefix: String): String = when (prefix) {
+    "## " -> "标题"
+    "- " -> "列表"
+    "> " -> "引用"
+    else -> prefix
+}
+
+/**
+ * 日志里显示的一小段原文。
+ *
+ * 换行 / 制表符在日志里会断行，统一换成可见符号；太长就截断 ——
+ * 日志是给人扫的，不是存档。
+ */
+private fun brief(text: String, limit: Int = 60): String {
+    val flat = text.replace("\n", "⏎").replace("\t", "→")
+    return if (flat.length <= limit) flat else flat.take(limit) + "…"
+}
+
+/** 划词浮层按钮的连点防抖窗口（毫秒）。 */
+private const val BAR_ACTION_COOLDOWN_MS = 800L
+
+
+/**
+ * 把 Markdown 标记「画」成样式（**不改文本，也不动选区偏移**）。
+ *
+ * 只做视觉：正文存的还是纯文本，Markdown 导出/导入、查找替换、划词全都不受影响。
+ * 认的语法（够用就行，不做完整 Markdown 解析器）：
+ *  · 行首 `# ` / `## ` / `### ` —— 标记缩小淡化，后面整行变大变粗（标题感）
+ *  · 行首 `- ` / `* ` / `+ ` / `1. ` / `> ` —— 标记染成主题色（引用则整行用次要色）
+ *  · 行内 `**粗**` / `*斜*` / `~~删~~` / `` `等宽` `` —— 内容套对应样式，标记本身淡化
+ */
+internal fun applyMarkdownStyles(
+    builder: AnnotatedString.Builder,
+    text: String,
+    markerColor: Color,
+    quoteColor: Color,
+    dimColor: Color,
+    baseFontSizeSp: Float,
+) {
+    if (text.isEmpty()) return
+
+    // ——— 逐行：行首标记 ———
+    var lineStart = 0
+    while (lineStart <= text.length) {
+        val nl = text.indexOf('\n', lineStart)
+        val lineEnd = if (nl < 0) text.length else nl
+        if (lineEnd > lineStart) {
+            val line = text.substring(lineStart, lineEnd)
+            // 标题：`# ` 到 `###### `
+            val hashes = line.takeWhile { it == '#' }.length
+            if (hashes in 1..6 && line.length > hashes && line[hashes] == ' ') {
+                val markerEnd = (lineStart + hashes + 1).coerceAtMost(lineEnd)
+                builder.addStyle(
+                    SpanStyle(color = markerColor, fontSize = (baseFontSizeSp * 0.82f).sp),
+                    lineStart,
+                    markerEnd,
+                )
+                builder.addStyle(
+                    SpanStyle(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = when (hashes) {
+                            1 -> (baseFontSizeSp * 1.32f).sp
+                            2 -> (baseFontSizeSp * 1.18f).sp
+                            else -> (baseFontSizeSp * 1.06f).sp
+                        },
+                    ),
+                    markerEnd,
+                    lineEnd,
+                )
+            } else if (line.startsWith("> ") || line == ">") {
+                // 引用：标记染色，整行用次要色（"侧边条"的感觉靠颜色区分）
+                builder.addStyle(SpanStyle(color = markerColor), lineStart, (lineStart + 1).coerceAtMost(lineEnd))
+                if (lineEnd > lineStart + 1) {
+                    builder.addStyle(SpanStyle(color = quoteColor), lineStart + 1, lineEnd)
+                }
+            } else {
+                // 列表：`- ` / `* ` / `+ ` / `1. `
+                val listMarker = when {
+                    line.length >= 2 && (line[0] == '-' || line[0] == '*' || line[0] == '+') &&
+                        line[1] == ' ' -> 2
+                    else -> {
+                        val digits = line.takeWhile { it.isDigit() }.length
+                        if (digits in 1..9 && line.length > digits + 1 &&
+                            (line[digits] == '.' || line[digits] == '、') && line[digits + 1] == ' '
+                        ) {
+                            digits + 2
+                        } else {
+                            0
+                        }
+                    }
+                }
+                if (listMarker > 0) {
+                    builder.addStyle(
+                        SpanStyle(color = markerColor, fontWeight = FontWeight.Bold),
+                        lineStart,
+                        (lineStart + listMarker).coerceAtMost(lineEnd),
+                    )
+                }
+            }
+        }
+        if (nl < 0) break
+        lineStart = nl + 1
+    }
+
+    // ——— 行内标记 ———
+    addPairStyles(builder, text, markerColor, dimColor)
+}
+
+/** 行内成对标记：内容套样式 + 标记淡化。 */
+private fun addPairStyles(
+    builder: AnnotatedString.Builder,
+    text: String,
+    markerColor: Color,
+    dimColor: Color,
+) {
+    // 注意顺序：先长后短（`**` 要在 `*` 之前，否则 `**粗**` 会被单个 `*` 抢先匹配）
+    listOf(
+        "**" to SpanStyle(fontWeight = FontWeight.Bold),
+        "__" to SpanStyle(fontWeight = FontWeight.Bold),
+        "~~" to SpanStyle(textDecoration = TextDecoration.LineThrough, color = dimColor),
+        "*" to SpanStyle(fontStyle = FontStyle.Italic),
+        "`" to SpanStyle(fontFamily = FontFamily.Monospace),
+    ).forEach { (mark, style) ->
+        var searchFrom = 0
+        while (searchFrom < text.length) {
+            val start = text.indexOf(mark, searchFrom)
+            if (start < 0) break
+            val contentStart = start + mark.length
+            val end = text.indexOf(mark, contentStart)
+            // 找不到配对 / 空内容 / 跨行 —— 都不处理（宁可原样显示，也别把整篇搞乱）
+            if (end < 0) break
+            val segment = text.substring(contentStart, end)
+            if (segment.isEmpty() || segment.contains('\n')) {
+                searchFrom = contentStart
+                continue
+            }
+            builder.addStyle(style, contentStart, end)
+            builder.addStyle(SpanStyle(color = markerColor, fontSize = (0.85f).em), start, contentStart)
+            builder.addStyle(SpanStyle(color = markerColor, fontSize = (0.85f).em), end, end + mark.length)
+            searchFrom = end + mark.length
+        }
+    }
+}

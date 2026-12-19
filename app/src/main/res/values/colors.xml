@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 页面底色（和应用内 MiuixTheme 的 background 保持一致：浅 #F2F2F5 / 深 #121216）。
+         它有两个用途：
+         1) 窗口背景（windowBackground）—— 启动时、以及系统给"禁止截屏"的应用画占位卡片时
+            用的就是它。以前主题挂在 Material 默认值上（深色主题是黑底、
+            浅色主题默认黑状态栏），最近任务里那张卡片就会顶一条黑带。
+         2) 启动画面底色，避免开屏先闪一下黑。 -->
+    <color name="xunji_page_bg">#FFF2F2F5</color>
+</resources>
