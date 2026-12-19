@@ -205,7 +205,7 @@ fun SettingsScreen(
             val showExport = matchesSettingQuery(q, "导出", "markdown", "数据", "文件")
             val showMisc = matchesSettingQuery(
                 q, "综合", "功能", "私密", "密码", "验证", "锁", "导出", "markdown",
-                "列表", "排序",
+                "pdf", "阅读", "文档", "列表", "排序",
             )
             val showAbout = matchesSettingQuery(q, "关于", "版本", "信息", "寻记")
 

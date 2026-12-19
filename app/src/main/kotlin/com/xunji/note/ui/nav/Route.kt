@@ -92,4 +92,12 @@ sealed interface Route : NavKey {
 
     @Serializable
     data class TagNotes(val tag: String) : Route
+
+    /** PDF 列表：已导入到应用里的 PDF（可以进阅读器）。 */
+    @Serializable
+    data object PdfList : Route
+
+    /** PDF 阅读器（用系统自带的 PdfRenderer 渲染，不引第三方库）。 */
+    @Serializable
+    data class PdfReader(val name: String) : Route
 }

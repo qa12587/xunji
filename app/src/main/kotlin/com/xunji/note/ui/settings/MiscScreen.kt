@@ -37,6 +37,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.Lock
 import top.yukonga.miuix.kmp.icon.symbol.Sort1
+import top.yukonga.miuix.kmp.icon.symbol.File
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
@@ -163,6 +164,13 @@ fun MiscScreen(
             Spacer(Modifier.height(12.dp))
 
             SettingsCard {
+                SettingsTileRow(
+                    title = "PDF 阅读",
+                    icon = MiuixIcons.Symbol.File.toImageVector(),
+                    tileColor = TileColors.Blue,
+                    subtitle = smallHint(settings, "导入 PDF 到应用里翻看（自带阅读器）"),
+                    onClick = { nav.push(Route.PdfList) },
+                )
                 SettingsTileRow(
                     title = "列表与排序",
                     icon = MiuixIcons.Symbol.Sort1.toImageVector(),

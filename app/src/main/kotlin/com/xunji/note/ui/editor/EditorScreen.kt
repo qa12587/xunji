@@ -171,6 +171,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Mic
 import top.yukonga.miuix.kmp.icon.symbol.ListView
 import top.yukonga.miuix.kmp.icon.symbol.Notes
 import top.yukonga.miuix.kmp.icon.symbol.Tasks
+import top.yukonga.miuix.kmp.icon.symbol.QuickNotes
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Photos
 import top.yukonga.miuix.kmp.icon.symbol.Pin
@@ -1487,6 +1488,31 @@ fun EditorScreen(
                 replaceSelectionAt(selStart, selEnd, text)
                 AppLog.info("划词", "粘贴 ${text.length} 字｜替换 $selStart..$selEnd")
             }
+            /**
+             * 摘录（对齐小米的「摘录」）：把选中的这段另存成一条**独立笔记**，
+             * 标题取首行、正文是原文，末尾附来源（来自哪条笔记 + 时间），
+             * 以后再回看能知道这段话的出处。
+             */
+            fun selectionToExcerpt() {
+                val body = selectedText.trim()
+                if (body.isBlank()) return
+                val firstLine = body.lineSequence().firstOrNull()?.trim().orEmpty()
+                val noteTitle = firstLine.take(24).ifBlank { "摘录" }
+                val from = title.ifBlank { "未命名笔记" }
+                val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA)
+                    .format(java.util.Date())
+                val now = System.currentTimeMillis()
+                val created = repo.createNote(
+                    kind = NoteKind.Text,
+                    title = noteTitle,
+                    content = body + "\n\n—— 摘录自《$from》 $stamp",
+                )
+                AppLog.info("摘录", "摘录 ${body.length} 字｜来自《$from》")
+                // 顺手打个「摘录」标签，方便以后在标签页里集中回看
+                repo.setTags(created.id, created.tags + "摘录")
+                showSnackbar("已摘录成新笔记")
+            }
+
             // 选中内容 → 另存一张待办清单（原笔记不动，免得手一滑把正文删了）
             fun selectionToTodoList() {
                 val lines = selectedText.split('\n')
@@ -1750,6 +1776,7 @@ fun EditorScreen(
                                                 "｜原文「${brief(selectedText)}」",
                                         )
                                     }
+                                    "excerpt" -> selectionToExcerpt()
                                     "todo" -> selectionToTodoList()
                                     "speak" -> speakSelection()
                                     "share" -> {
@@ -2952,7 +2979,7 @@ internal fun noteMenuMove(settings: AppSettings, id: String, delta: Int): AppSet
 // 主排：图标 + 小字（和一加那排一个用法）
 // internal：设置页的「划词浮层按钮」也要用同一份名单来渲染开关列表
 internal val selectionBarIds =
-    listOf("copy", "cut", "paste", "selectAll", "format", "todo", "speak", "share", "delete")
+    listOf("copy", "cut", "paste", "selectAll", "format", "excerpt", "todo", "speak", "share", "delete")
 
 // 「格式」排：纯文字（正文是纯文本，格式就是往文字里写 Markdown 标记）
 private val formatBarIds = listOf(
@@ -3012,6 +3039,7 @@ internal fun selectionBarLabel(id: String): String = when (id) {
     "paste" -> "粘贴"
     "selectAll" -> "全选"
     "format" -> "格式"
+    "excerpt" -> "摘录"
     "todo" -> "待办"
     "speak" -> "朗读"
     "share" -> "分享"
@@ -3041,6 +3069,7 @@ internal fun selectionBarIcon(id: String, speaking: Boolean): ImageVector? = whe
     "paste" -> MiuixIcons.Symbol.PasteEditPoint.toImageVector()
     "selectAll" -> MiuixIcons.Symbol.SelectAll.toImageVector()
     "format" -> MiuixIcons.Symbol.EditSubtitle.toImageVector()
+    "excerpt" -> MiuixIcons.Symbol.QuickNotes.toImageVector()
     "todo" -> MiuixIcons.Symbol.Tasks.toImageVector()
     "speak" -> if (speaking) MiuixIcons.Symbol.Pause.toImageVector() else MiuixIcons.Symbol.Read.toImageVector()
     "share" -> MiuixIcons.Symbol.Share.toImageVector()
