@@ -57,15 +57,3 @@ fun formatGroupTitle(ts: Long): String {
 fun formatFileStamp(ts: Long = System.currentTimeMillis()): String =
     SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(ts))
 
-fun weekdayOf(ts: Long): String {
-    val cal = Calendar.getInstance().apply { timeInMillis = ts }
-    return when (cal.get(Calendar.DAY_OF_WEEK)) {
-        Calendar.MONDAY -> "一"
-        Calendar.TUESDAY -> "二"
-        Calendar.WEDNESDAY -> "三"
-        Calendar.THURSDAY -> "四"
-        Calendar.FRIDAY -> "五"
-        Calendar.SATURDAY -> "六"
-        else -> "日"
-    }
-}

@@ -4,12 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -169,51 +166,6 @@ object AppIconBrushes {
     val Amber = Brush.linearGradient(listOf(Color(0xFFFFC55C), Color(0xFFFFA132)))
 }
 
-/** 图标预览：圆角方块（底色）+ 居中叠一层前景矢量；选中描主题色边。 */
-@Composable
-fun AppIconPreview(
-    label: String,
-    background: Brush,
-    foreground: ImageVector,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    showLabel: Boolean = true,
-) {
-    val accent = MiuixTheme.colorScheme.primary
-    val shape = RoundedCornerShape(22.dp)
-
-    Column(
-        modifier = modifier.clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(shape)
-                .background(background)
-                .then(if (selected) Modifier.border(2.5.dp, accent, shape) else Modifier),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = foreground,
-                contentDescription = label,
-                modifier = Modifier.fillMaxSize(),
-                tint = Color.Unspecified,
-            )
-        }
-        if (showLabel) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = label,
-                style = MiuixTheme.textStyles.main,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) accent else MiuixTheme.colorScheme.onSurfaceSecondary,
-            )
-        }
-    }
-}
 
 /**
  * 图标样式的**横排**条目：左边一颗小图标，中间名称，右边选中打勾。

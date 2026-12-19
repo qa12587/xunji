@@ -33,4 +33,3 @@ fun noteColor(index: Int): Color {
     else palette[(index - 1).coerceAtLeast(0) % palette.size]
 }
 
-val noteColorNames = listOf("默认", "暖黄", "淡蓝", "浅绿", "樱粉", "藕紫", "杏橙")

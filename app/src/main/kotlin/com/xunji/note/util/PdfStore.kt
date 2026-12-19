@@ -19,7 +19,16 @@ object PdfStore {
     fun dir(context: Context): File =
         File(context.filesDir, "pdf").apply { if (!exists()) mkdirs() }
 
-    fun file(context: Context, name: String): File = File(dir(context), name)
+    /**
+     * 取某个 PDF 的文件对象。
+     *
+     * ⚠️ 只接受**纯文件名**：路由里的 name 可能来自被恢复的保存状态，
+     * 万一带 `../` 就能跑到应用私有目录之外（读/删别的文件）。
+     */
+    fun file(context: Context, name: String): File {
+        val safe = name.substringAfterLast('/').substringAfterLast('\\')
+        return File(dir(context), safe.ifBlank { "未命名.pdf" })
+    }
 
     fun list(context: Context): List<File> =
         dir(context).listFiles()?.filter { it.isFile && it.name.endsWith(".pdf", true) }
@@ -46,9 +55,26 @@ object PdfStore {
         return runCatching {
             val size = context.contentResolver.openFileDescriptor(uri, "r")?.statSize ?: 0L
             if (size > MAX_BYTES) return null
+            var ok = false
             context.contentResolver.openInputStream(uri)?.use { input ->
-                target.outputStream().use { out -> input.copyTo(out) }
-            } ?: return null
+                val head = ByteArray(5)
+                val n = input.read(head)
+                // 有的文件管理器不看 MIME，会把任意文件递过来 —— 认一下魔数，
+                // 免得导进来一个「打不开的 PDF」（PdfRenderer 会直接抛）
+                if (n >= 4 && head[0] == '%'.code.toByte() && head[1] == 'P'.code.toByte() &&
+                    head[2] == 'D'.code.toByte() && head[3] == 'F'.code.toByte()
+                ) {
+                    target.outputStream().use { out ->
+                        out.write(head, 0, n)
+                        input.copyTo(out)
+                    }
+                    ok = true
+                }
+            }
+            if (!ok) {
+                target.delete()
+                return null
+            }
             target
         }.getOrNull()
     }

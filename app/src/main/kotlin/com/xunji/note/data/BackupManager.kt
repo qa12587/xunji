@@ -28,6 +28,8 @@ class BackupManager(private val context: Context, private val repo: NoteReposito
         private const val IMAGES_PREFIX = "images/"
         private const val FONTS_PREFIX = "fonts/"
         private const val AUDIOS_PREFIX = "audios/"
+        /** 导入的 PDF：也是用户自己的资料，换机恢复不该丢（跟录音一样挂在「笔记」开关下）。 */
+        private const val PDFS_PREFIX = "pdfs/"
     }
 
     private fun stamp(): String =
@@ -44,6 +46,10 @@ class BackupManager(private val context: Context, private val repo: NoteReposito
 
     private fun audiosDir(): File =
         File(context.filesDir, "xunji/audios").apply { if (!exists()) mkdirs() }
+
+    /** PDF 的落点跟 [com.xunji.note.util.PdfStore] 保持一致（files/pdf）。 */
+    private fun pdfsDir(): File =
+        File(context.filesDir, "pdf").apply { if (!exists()) mkdirs() }
 
     /** 按用户选择打包为 zip 临时文件，避免整份备份驻留内存。 */
     fun buildBackupZip(settings: AppSettings): File {
@@ -74,6 +80,12 @@ class BackupManager(private val context: Context, private val repo: NoteReposito
             } else {
                 emptyList()
             }
+            // 导入的 PDF 也跟「笔记」开关走（理由同录音：那不是图片，不该被图片开关带走）
+            val pdfFiles: List<File> = if (settings.backupIncludeNotes) {
+                pdfsDir().listFiles()?.filter { it.isFile }.orEmpty()
+            } else {
+                emptyList()
+            }
 
             if (settings.backupIncludeNotes) {
                 zip.putNextEntry(ZipEntry(REVISIONS))
@@ -91,7 +103,7 @@ class BackupManager(private val context: Context, private val repo: NoteReposito
             val foldersCount = if (settings.backupIncludeNotes) snapshot.folders.size else 0
             val manifest = """{"app":"xunji","version":1,"exportedAt":${System.currentTimeMillis()},""" +
                 """"count":$notesCount,"folders":$foldersCount,""" +
-                """"images":${imageFiles.size},"fonts":${fontFiles.size},""" +
+                """"images":${imageFiles.size},"fonts":${fontFiles.size},"pdfs":${pdfFiles.size},""" +
                 """"includeNotes":${settings.backupIncludeNotes},""" +
                 """"includeImages":${settings.backupIncludeImages},""" +
                 """"includeFonts":${settings.backupIncludeFonts},""" +
@@ -115,6 +127,12 @@ class BackupManager(private val context: Context, private val repo: NoteReposito
 
             audioFiles.forEach { file ->
                 zip.putNextEntry(ZipEntry(AUDIOS_PREFIX + file.name))
+                file.inputStream().use { input -> input.copyTo(zip) }
+                zip.closeEntry()
+            }
+
+            pdfFiles.forEach { file ->
+                zip.putNextEntry(ZipEntry(PDFS_PREFIX + file.name))
                 file.inputStream().use { input -> input.copyTo(zip) }
                 zip.closeEntry()
             }
@@ -221,6 +239,13 @@ class BackupManager(private val context: Context, private val repo: NoteReposito
                         val name = entry.name.removePrefix(AUDIOS_PREFIX)
                         if (name.isNotBlank()) {
                             File(audiosDir(), name).outputStream().use { out -> zin.copyTo(out) }
+                        }
+                    }
+                    entry.name.startsWith(PDFS_PREFIX) -> {
+                        val name = entry.name.removePrefix(PDFS_PREFIX)
+                        // 只按文件名落地，别让 zip 里的 ../ 跑出目录（防目录穿越）
+                        if (name.isNotBlank() && !name.contains('/')) {
+                            File(pdfsDir(), name).outputStream().use { out -> zin.copyTo(out) }
                         }
                     }
                 }

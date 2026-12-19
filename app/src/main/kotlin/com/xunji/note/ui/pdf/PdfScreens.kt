@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -231,6 +232,12 @@ fun PdfReaderScreen(name: String, nav: Navigator) {
 
     LaunchedEffect(name, pageIndex, pageCount) {
         if (pageCount <= 0) return@LaunchedEffect
+        // 翻页前先把上一张回收掉：每页位图最多 2400px 宽，
+        // 不回收的话连翻几十页会堆一批大 Bitmap 等 GC（低内存机型容易 OOM）
+        bitmap?.let { old ->
+            bitmap = null
+            runCatching { old.recycle() }
+        }
         bitmap = withContext(Dispatchers.IO) {
             runCatching {
                 ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
@@ -265,7 +272,9 @@ fun PdfReaderScreen(name: String, nav: Navigator) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 44.dp, start = 6.dp, end = 12.dp, bottom = 4.dp),
+                // 走系统内边距，别硬编码 44dp（各机型状态栏高度不同）
+                .statusBarsPadding()
+                .padding(start = 6.dp, end = 12.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { nav.pop() }, backgroundColor = Color.Transparent) {

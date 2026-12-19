@@ -292,4 +292,3 @@ fun xunjiGlassDialogSurface(cornerRadius: Dp): Modifier {
 }
 
 /** 液态档滑块用的胶囊形状（给底栏调用方复用）。 */
-internal val LiquidSliderShape get() = ContinuousCapsule()

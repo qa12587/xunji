@@ -9,6 +9,10 @@
     <string name="shortcut_new_todo_short">新建待办</string>
 
     <!-- 桌面小组件 -->
+    <string name="widget_label">待办清单</string>
+    <string name="widget_note_label">最新笔记</string>
+    <string name="widget_new_note_label">新建笔记</string>
+    <string name="widget_new_todo_label">新建待办</string>
     <string name="widget_description">把还没做完的待办摆在桌面上</string>
     <string name="widget_new_note_description">点一下直接新建一条笔记</string>
     <string name="widget_new_todo_description">点一下直接新建一条待办</string>

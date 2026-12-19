@@ -1,13 +1,12 @@
 package com.xunji.note.ui.mindmap
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -116,10 +115,14 @@ fun MindmapScreen(noteId: String, nav: Navigator) {
                 val nodeColor = MiuixTheme.colorScheme.surfaceContainer
                 val onColor = MiuixTheme.colorScheme.onSurface
                 val lineColor = accent.copy(alpha = 0.45f)
-                val boxPad = with(density) { 10.dp.toPx() }
+                val boxPad = MIND_PAD_PX
 
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    // 尺寸由外层滚动容器给出，这里按 metrics 自行摆放
+                // ⚠️ 必须给**明确的尺寸**：滚动容器给子项的约束是「无限」，
+                //    此时 fillMaxSize() 量出来是 0×0 —— 整张导图会一片空白（已踩）。
+                val mapW = with(density) { m.width.toDp() }
+                val mapH = with(density) { m.height.toDp() }
+                Canvas(modifier = Modifier.size(mapW, mapH)) {
+                    // 坐标由 metrics 决定，画布尺寸就是整张图的大小
                     drawMindmap(
                         metrics = m,
                         measurer = measurer,
@@ -174,11 +177,15 @@ internal const val MIND_COL_PX = 190f
 /** 相邻两层的纵向间距。 */
 internal const val MIND_ROW_PX = 46f
 
+/** 图的四周留白（画与量共用，必须与 drawMindmap 的 padPx 一致）。 */
+internal const val MIND_PAD_PX = 34f
+
 internal fun layoutMindmap(
     root: MindNode,
     measurer: TextMeasurer,
     rowPx: Float = MIND_ROW_PX,
     colPx: Float = MIND_COL_PX,
+    padPx: Float = MIND_PAD_PX,
 ): MindMetrics {
     val all = mutableListOf<MindNode>()
     val style = TextStyle(fontSize = 13.sp, color = Color.Black)
@@ -206,7 +213,9 @@ internal fun layoutMindmap(
     place(root)
 
     val maxDepth = all.maxOf { it.depth }
-    val width = (maxDepth + 1) * colPx + maxTextWidthPx + 40f
+    // 宽度 = 两侧留白 + 最深层的最左 + 最宽的节点（宁可多留，别把右边裁掉）
+    val widest = all.maxOf { it.boxW }
+    val width = padPx * 2f + maxDepth * colPx + widest
     val height = (leafRow.coerceAtLeast(1)) * rowPx + 60f
     return MindMetrics(all, width, height)
 }

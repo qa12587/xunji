@@ -13,6 +13,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import com.xunji.note.util.PdfStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -50,16 +56,27 @@ fun StatsScreen(nav: Navigator) {
     val scrollState = rememberScrollState()
     val blurProgress = rememberBlurProgress(scrollState)
 
-    val active = remember(notes) { notes.filter { !it.isDeleted } }
+    // ⚠️ 排除私密（archived）：搜索 / 收藏 / 待办 / 时间轴都排除，统计页也不该例外 ——
+    // 否则「没解锁私密空间」也能从这里推出私密区有多少字、多少图。私密篇数单独一行显示。
+    val active = remember(notes) { notes.filter { !it.isDeleted && !it.archived } }
     var showClearStats by remember { mutableStateOf(false) }
+
+    // 导入的 PDF 个数：列目录是 IO，放协程里做，加载完再刷这一行
+    val context = LocalContext.current
+    var pdfCount by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(Unit) {
+        pdfCount = withContext(Dispatchers.IO) { PdfStore.list(context).size }
+    }
 
     val stat = remember(active, foldersState) {
         val todos = active.sumOf { it.todos.size }
         val todosDone = active.sumOf { it.todoDone }
         val chars = active.sumOf { it.title.length + it.content.length }
         val images = active.sumOf { it.images.size }
+        // 录音附件也数一下（以前只统计图片，录音成了「看不见的数据」）
+        val audios = active.sumOf { it.audios.size }
         val tagCount = active.flatMap { it.tags }.distinct().size
-        val archived = active.count { it.archived }
+        val archived = notes.count { it.archived && !it.isDeleted }
         val trashed = notes.count { it.isDeleted }
         val rawEarliest = active.minOfOrNull { if (it.createdAt > 0) it.createdAt else it.updatedAt } ?: 0L
         // 清空过统计就从那天重新算，否则用最早一条笔记的时间
@@ -78,6 +95,7 @@ fun StatsScreen(nav: Navigator) {
             todosDone = todosDone,
             chars = chars,
             images = images,
+            audios = audios,
             tags = tagCount,
             folders = foldersState.size,
             archived = archived,
@@ -127,6 +145,8 @@ fun StatsScreen(nav: Navigator) {
                 StatRow("待办", "${stat.todosDone} / ${stat.todos} 项已完成")
                 StatRow("字数", "${stat.chars} 字")
                 StatRow("图片", "${stat.images} 张")
+                StatRow("录音", "${stat.audios} 段")
+                if (pdfCount >= 0) StatRow("PDF", "${pdfCount} 个")
                 StatRow("标签", "${stat.tags} 个")
                 StatRow("文件夹", "${stat.folders} 个")
             }
@@ -179,6 +199,7 @@ private data class Stat(
     val todosDone: Int,
     val chars: Int,
     val images: Int,
+    val audios: Int,
     val tags: Int,
     val folders: Int,
     val archived: Int,

@@ -53,6 +53,7 @@
         <!-- 桌面小组件：待办总览 -->
         <receiver
             android:name=".widget.XunjiWidgetProvider"
+            android:label="@string/widget_label"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -65,6 +66,7 @@
         <!-- 桌面小组件：快速新建笔记 / 快速新建待办（对齐小米的 create_note / create_todo） -->
         <receiver
             android:name=".widget.XunjiNewNoteWidgetProvider"
+            android:label="@string/widget_new_note_label"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -76,6 +78,7 @@
 
         <receiver
             android:name=".widget.XunjiNewTodoWidgetProvider"
+            android:label="@string/widget_new_todo_label"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -88,6 +91,7 @@
         <!-- 桌面小组件：最新笔记 -->
         <receiver
             android:name=".widget.XunjiNoteWidgetProvider"
+            android:label="@string/widget_note_label"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
