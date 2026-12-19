@@ -47,3 +47,21 @@ git merge peer                    # 合进来（有冲突就逐个解决）
    `app/build.gradle.kts`、`proguard-rules.pro`、`package.sh`），
    先说一句「我改这个」，改完立刻 commit，对方 `git merge master` 跟上，然后再动。
 2. **打包产物认准自己的名字**。装到手机上时看文件名就知道是哪一边打出来的。
+
+## 新副本第一次要做的两件事
+
+```sh
+# 1) 副本没有 local.properties（它被 .gitignore 排除了，不跟着走），要复制一份
+cp /workspace/xunji/local.properties /workspace/xunji-b/local.properties
+
+# 2) 先编译一遍验证（首次会慢一些，之后就是增量的）
+cd /workspace/xunji-b
+/workspace/gradle-home/gradle-9.9.4/bin/gradle --no-daemon --console=plain \
+  -Pandroid.aapt2FromMavenOverride=/workspace/tools/aapt2 :app:compileDebugKotlin
+```
+
+## 实测定论
+
+- 两个目录**同时编译**：都成功（各自的构建目录、各自的 JVM，Gradle 缓存靠文件锁排队）。
+- 两个目录**同时打包**：产物名不同（`xunji-1.0-release.apk` / `xunji-b-1.0-release.apk`），
+  不会互相覆盖；源码包同理。
