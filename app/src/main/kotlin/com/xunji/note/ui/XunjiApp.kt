@@ -75,6 +75,7 @@ import com.xunji.note.ui.settings.SettingsScreen
 import com.xunji.note.ui.settings.StatsScreen
 import com.xunji.note.ui.tags.TagNotesScreen
 import com.xunji.note.ui.history.NoteHistoryScreen
+import com.xunji.note.ui.mindmap.MindmapScreen
 import com.xunji.note.ui.pdf.PdfListScreen
 import com.xunji.note.ui.pdf.PdfReaderScreen
 import com.xunji.note.ui.tags.TagsManageScreen
@@ -459,6 +460,9 @@ pagerState.scrollToPage(idx)
                             }
                             entry<Route.NoteHistory> { route ->
                                 ScreenBackground { NoteHistoryScreen(route.noteId, nav, showSnackbar) }
+                            }
+                            entry<Route.Mindmap> { route ->
+                                ScreenBackground { MindmapScreen(route.noteId, nav) }
                             }
                             entry<Route.PdfList> {
                                 ScreenBackground { PdfListScreen(nav, showSnackbar) }

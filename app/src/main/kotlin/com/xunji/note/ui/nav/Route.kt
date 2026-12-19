@@ -93,6 +93,10 @@ sealed interface Route : NavKey {
     @Serializable
     data class TagNotes(val tag: String) : Route
 
+    /** 思维导图：把这条笔记的结构画成一张图。 */
+    @Serializable
+    data class Mindmap(val noteId: String) : Route
+
     /** PDF 列表：已导入到应用里的 PDF（可以进阅读器）。 */
     @Serializable
     data object PdfList : Route
