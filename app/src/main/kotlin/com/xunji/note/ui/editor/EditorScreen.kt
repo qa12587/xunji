@@ -1503,7 +1503,8 @@ fun EditorScreen(
                     }
                 }
                 // 浮层自身高度、页高、可放范围（都换成 px，避免 dp/px 混算）
-                val barHeightPx = with(LocalDensity.current) { XunjiBar.height.toPx() }
+                // 用浮层自己的高度（比主底栏小一号），否则「上方放不下就翻到下方」会算错
+                val barHeightPx = with(LocalDensity.current) { XunjiBar.selectionHeight.toPx() }
                 val marginPx = with(LocalDensity.current) { 8.dp.toPx() }
                 val statusBarPx = padding.calculateTopPadding().value * LocalDensity.current.density
                 Row(
@@ -1542,10 +1543,10 @@ fun EditorScreen(
                             },
                         )
                         .padding(horizontal = 6.dp)
-                        // 尺寸与材质都跟主底栏走（见 XunjiBar）：同一处上下交替出现的几条栏
-                        // 必须长一个样，否则切换时会一跳一跳的。
-                        .height(XunjiBar.height)
-                        .xunjiBarSurface(bodyBackdrop),
+                        // 材质跟主底栏走；尺寸走「划词浮层小一号」那套（见 XunjiBar）——
+                        // 它飘在正文上方，按主底栏 60dp 做出来会宽到占屏 94%，太占地方。
+                        .height(XunjiBar.selectionHeight)
+                        .xunjiBarSurface(bodyBackdrop, corner = XunjiBar.selectionCorner),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // 「格式」那一排是临时换出来的（点返回就收），不参与显示隐藏配置；
@@ -2821,9 +2822,9 @@ private fun SelectionBarButton(
     val icon = selectionBarIcon(id, speaking)
     Column(
         modifier = Modifier
-            .width(40.dp)
-            .height(46.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .width(XunjiBar.selectionButtonWidth)
+            .height(38.dp)
+            .clip(RoundedCornerShape(10.dp))
             .clickable {
                 haptics.tap()
                 onClick()
@@ -2835,14 +2836,14 @@ private fun SelectionBarButton(
             Icon(
                 imageVector = icon,
                 contentDescription = selectionBarLabel(id),
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(17.dp),
                 tint = tint,
             )
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(1.dp))
         }
         Text(
             text = selectionBarLabel(id),
-            style = MiuixTheme.textStyles.footnote1.copy(fontSize = if (icon == null) 13.sp else 10.sp),
+            style = MiuixTheme.textStyles.footnote1.copy(fontSize = if (icon == null) 12.sp else 9.sp),
             color = tint,
         )
     }

@@ -30,6 +30,20 @@ object XunjiBar {
     val height = 60.dp
     val corner = 28.dp
     val sliderHeight = 52.dp
+
+    /**
+     * 划词浮层（选中文字后浮出来那排）**单独小一号**。
+     *
+     * 为什么破例：它飘在正文上方，几颗按钮横着排开 —— 按主底栏口径（60dp 高、每颗 40dp）做出来
+     * 宽到占屏 94%（实测 370dp / 屏 393.8dp），压在正文上太笨重（用户反馈「这个框有点大」）。
+     * 按钮也一并收窄（见 [selectionButtonWidth]），字缩小半档。
+     *
+     * 高度不再和主底栏一致 → 贴底档与编辑器工具栏交替时会有 12dp 的高度差，
+     * 这是**有意**的：浮层是「临时浮出」的，比常驻工具栏小一号更符合层级。
+     */
+    val selectionHeight = 46.dp
+    val selectionCorner = 22.dp
+    val selectionButtonWidth = 32.dp
 }
 
 /**
