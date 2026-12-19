@@ -188,6 +188,7 @@ fun SettingsScreen(
 
             val showAppearance = matchesSettingQuery(
                 q, "外观", "主题", "深色", "动态取色", "配色", "颜色", "字体", "底栏", "小字", "隐藏",
+                "笔记操作", "操作项", "按钮", "排序",
             )
             val showNotePrefs = matchesSettingQuery(q, "笔记", "提醒", "横滑", "版本", "通知")
             // 底栏已经有「标签」入口时，设置里这条「标签管理」就**藏起来**：

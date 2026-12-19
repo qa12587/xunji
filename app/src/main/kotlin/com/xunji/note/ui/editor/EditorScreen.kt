@@ -262,9 +262,6 @@ fun EditorScreen(
     var showFolderSheet by remember { mutableStateOf(false) }
     // 分享笔记（小米那套）单独成一层
     var showShareSheet by remember { mutableStateOf(false) }
-    var showBarSheet by remember { mutableStateOf(false) }
-    //「笔记操作」面板自己的显示/隐藏/排序（和「底栏按钮」同一套）
-    var showMenuSheet by remember { mutableStateOf(false) }
     // 底栏上哪颗「分组」按钮正开着（插入 / 导出）—— 开着就在按钮上方弹小菜单
     var openGroup by remember { mutableStateOf<String?>(null) }
     // 标签面板
@@ -646,11 +643,6 @@ fun EditorScreen(
         }
     }
 
-    // —— 底栏按钮：显示 / 隐藏 + 排序（入口在「更多 → 笔记操作 → 底栏按钮」） ——
-    // 「在底栏上」= 在 editorBarChosen 里；开关就是把它加进 / 移出底栏那排。
-    // 两个例外说清楚，别让开关看着像坏了：
-    //   · 分组（插入 / 导出）是固定的，关不掉（里面的操作点开菜单就能用）；
-    //   · 底栏一排最多 EDITOR_BAR_MAX 个，满了要先关掉一个。
     /**
      * 切换浮层面板 —— **同一时刻只允许一个开着**。
      *
@@ -658,11 +650,12 @@ fun EditorScreen(
      * 两个标志位在同一帧翻转、关闭动画还没走完 B 就升起来了，
      * 录屏里就出现过「笔记操作」与「底栏按钮」两层同框、底部互相压着。
      * 全部走这里之后，「第二个漏关的」这种状态就不可能存在。
+     *
+     * 注：「底栏按钮」「笔记操作项」两个配置面板 2026-12-20 已挪到
+     * 「设置 → 外观与主题」里，所以这里不再有对应的标志位。
      */
     fun openSheet(which: String?) {
         showSheet = which == "menu"
-        showBarSheet = which == "bar"
-        showMenuSheet = which == "items"
         showFolderSheet = which == "folder"
         showTagSheet = which == "tag"
         showStyleSheet = which == "style"
@@ -672,8 +665,7 @@ fun EditorScreen(
     // 为什么：选中文字后系统会在选区两端画「文字选择手柄」（顶平底尖的水滴，一左一右），
     // 它是画在覆盖层上的 —— 面板弹起来时那对手柄会浮在面板上方（用户截图里那两个蓝水滴）。
     // 面板里的操作都不吃选区，所以收起它没有副作用。
-    val anySheetOpen = showSheet || showBarSheet || showMenuSheet ||
-        showFolderSheet || showTagSheet || showStyleSheet
+    val anySheetOpen = showSheet || showFolderSheet || showTagSheet || showStyleSheet
     LaunchedEffect(anySheetOpen) {
         if (anySheetOpen) {
             // ① 收起选区：选中文字时系统会在选区两端画**选择手柄**（两个蓝水滴），
@@ -687,26 +679,6 @@ fun EditorScreen(
             //    用户看到「少了一个但还剩一个」就是这个原因。
             runCatching { bodyFocus.freeFocus() }
         }
-    }
-
-    val toggleEditorBarItem: (String) -> Unit = { id ->
-        when {
-            id in editorGroupIds -> showSnackbar("「${groupLabel(id)}」是固定分组，点开它就弹出里面的操作")
-            id !in editorBarChosen(settings) &&
-                editorBarVisibleIds(settings).size >= EDITOR_BAR_MAX ->
-                showSnackbar("底栏一排最多 $EDITOR_BAR_MAX 个，先关掉一个再打开")
-            else -> repo.updateSettings { s -> editorBarToggle(s, id, id !in editorBarChosen(s)) }
-        }
-    }
-    val moveEditorBarItem: (String, Int) -> Unit = { id, delta ->
-        repo.updateSettings { s -> editorBarMove(s, id, delta) }
-    }
-    // —— 笔记操作面板：显示 / 隐藏 + 排序（和底栏同一套 ToggleOrderList） ——
-    val toggleNoteMenuItem: (String) -> Unit = { id ->
-        repo.updateSettings { s -> noteMenuToggle(s, id) }
-    }
-    val moveNoteMenuItem: (String, Int) -> Unit = { id, delta ->
-        repo.updateSettings { s -> noteMenuMove(s, id, delta) }
     }
 
     val customFonts by repo.fonts.collectAsState()
@@ -2311,34 +2283,6 @@ fun EditorScreen(
                         },
                     )
                 }
-                // 和其他几行一样带左图标、不摆小字；右侧保留进入箭头（它进的是下一层）
-                BasicComponent(
-                    title = "底栏按钮",
-                    startAction = {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.Menu.toImageVector(),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    onClick = {
-                        openSheet("bar")
-                    },
-                )
-                // 面板自己的显示 / 隐藏 / 排序（和「底栏按钮」同一套）
-                BasicComponent(
-                    title = "笔记操作项",
-                    startAction = {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.Sort1.toImageVector(),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    onClick = {
-                        openSheet("items")
-                    },
-                )
                 Spacer(Modifier.height(12.dp))
                 }
                 Spacer(Modifier.height(10.dp))
@@ -2382,64 +2326,6 @@ fun EditorScreen(
             }
         }
 
-        // —— 底栏按钮：显示 / 隐藏 + 长按拖动排序（和外观页的「底栏标签」同一套） ——
-        // 「打开」= 放到编辑器底栏上；关掉的操作**会自动回到「笔记操作」面板**里（同一操作只在一处）。
-        XunjiBottomSheet(
-            show = showBarSheet,
-            onDismissRequest = { showBarSheet = false },
-            title = "底栏按钮",
-            insideMargin = DpSize(0.dp, 0.dp),
-        ) {
-            Column {
-                Spacer(Modifier.height(4.dp))
-                ToggleOrderList(
-                    items = editorBarManageOrder(settings).map { barId ->
-                        // 分组（插入 / 导出）用它的组名与组图标，普通项用操作自己的
-                        val isGroup = barId in editorGroupIds
-                        ToggleOrderItem(
-                            barId,
-                            if (isGroup) groupLabel(barId) else actionLabel(barId),
-                            if (isGroup) groupIcon(barId) else actionIcon(barId),
-                        )
-                    },
-                    // 「在底栏上」= 选中那几个；没用上的开关就是关的
-                    hidden = editorActionIds.filter { it !in editorBarChosen(settings) } +
-                        editorGroupIds.filter { it !in editorBarChosen(settings) },
-                    onToggle = toggleEditorBarItem,
-                    onMove = moveEditorBarItem,
-                    // 明确写出上限与分组规则，免得用户以为关掉就没了
-                    hint = "按住上下拖动排序；一排最多显示 $EDITOR_BAR_MAX 个。" +
-                        "「插入」（图片 / 拍照 / 录音 / 表格）和「导出」（PDF / HTML / 复制笔记）" +
-                        "是两颗固定分组，点开就在按钮上方弹出里面的操作 —— " +
-                        "组里的操作不会在这里单独列出来",
-                )
-                Spacer(Modifier.height(40.dp))
-            }
-        }
-
-        // —— 笔记操作项：面板里放哪些、什么顺序（和「底栏按钮」同一套） ——
-        XunjiBottomSheet(
-            show = showMenuSheet,
-            onDismissRequest = { showMenuSheet = false },
-            title = "笔记操作项",
-            insideMargin = DpSize(0.dp, 0.dp),
-        ) {
-            Column {
-                Spacer(Modifier.height(4.dp))
-                ToggleOrderList(
-                    items = noteMenuManageOrder(settings).map { opId ->
-                        ToggleOrderItem(opId, actionLabel(opId), actionIcon(opId))
-                    },
-                    hidden = settings.noteMenuHidden,
-                    onToggle = toggleNoteMenuItem,
-                    onMove = moveNoteMenuItem,
-                    hint = "按住上下拖动排序；这里就是「笔记操作」面板里会出现的那几项。" +
-                        "收进「插入」「导出」的操作和摆在底栏上的按钮都不在此列 —— " +
-                        "想挪进面板，去「底栏按钮」里把它们关掉",
-                )
-                Spacer(Modifier.height(40.dp))
-            }
-            }
         }
 
         // —— 样式面板 ——
@@ -2935,6 +2821,61 @@ internal fun editorBarItemsOnBar(settings: AppSettings): List<String> =
     editorBarVisibleIds(settings).flatMap { id ->
         if (id in editorGroupIds) listOf(id) + groupChildren(id) else listOf(id)
     }
+
+/**
+ * 配置列表里用的**静态**标签（不带笔记状态）。
+ *
+ * 编辑器「笔记操作」面板里，同一个 id 的文案会随当前笔记变
+ * （「加入收藏 / 取消收藏」「移到回收站 / 删除笔记」…）；
+ * 但设置页是在**没有具体笔记**的情况下配置这些按钮，所以需要这版静态文案。
+ */
+internal fun editorActionLabel(id: String): String = when (id) {
+    "star" -> "加入收藏"
+    "table" -> "插入表格"
+    "draw" -> "手绘涂鸦"
+    "record" -> "录音"
+    "camera" -> "拍照插入图片"
+    "find" -> "查找与替换"
+    "history" -> "版本历史"
+    "pdf" -> "导出为 PDF"
+    "mindmap" -> "思维导图"
+    "html" -> "导出为 HTML"
+    "duplicate" -> "复制笔记"
+    "delete" -> "删除笔记"
+    "todo" -> "转为待办清单"
+    "reminder" -> "设置提醒"
+    "calendar" -> "添加到日历"
+    "folder" -> "移动到文件夹"
+    "tag" -> "标签"
+    "style" -> "样式"
+    "pin" -> "置顶"
+    "image" -> "图片"
+    else -> id
+}
+
+/** 配置列表里用的静态图标（与 [editorActionLabel] 配套）。 */
+internal fun editorActionIcon(id: String): ImageVector = when (id) {
+    "star" -> MiuixIcons.Symbol.Starred.toImageVector()
+    "table" -> MiuixIcons.Symbol.ListView.toImageVector()
+    "draw" -> XunjiHandwriteIcon
+    "record" -> MiuixIcons.Symbol.Mic.toImageVector()
+    "camera" -> MiuixIcons.Symbol.Photos.toImageVector()
+    "find" -> MiuixIcons.Symbol.Search.toImageVector()
+    "history" -> MiuixIcons.Symbol.Undo.toImageVector()
+    "pdf", "html" -> MiuixIcons.Symbol.Download.toImageVector()
+    "mindmap" -> MiuixIcons.Symbol.MindMap.toImageVector()
+    "duplicate" -> MiuixIcons.Symbol.Copy.toImageVector()
+    "delete" -> MiuixIcons.Symbol.Delete.toImageVector()
+    "todo" -> MiuixIcons.Symbol.Tasks.toImageVector()
+    "reminder" -> MiuixIcons.Symbol.Alarm.toImageVector()
+    "calendar" -> MiuixIcons.Symbol.Schedule.toImageVector()
+    "folder" -> MiuixIcons.Symbol.Folder.toImageVector()
+    "tag" -> MiuixIcons.Symbol.Bookmark.toImageVector()
+    "style" -> MiuixIcons.Symbol.EditSubtitle.toImageVector()
+    "pin" -> MiuixIcons.Symbol.Pin.toImageVector()
+    "image" -> MiuixIcons.Symbol.Photos.toImageVector()
+    else -> MiuixIcons.Symbol.More.toImageVector()
+}
 
 /**
  * 「底栏按钮」列表的顺序：在底栏上的在前，其余候选补在后面。

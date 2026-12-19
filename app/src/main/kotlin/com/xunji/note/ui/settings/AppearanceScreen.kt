@@ -59,6 +59,19 @@ import com.xunji.note.ui.components.smallTextSpotLabels
 import com.xunji.note.util.TodoNotification
 import top.yukonga.miuix.kmp.icon.symbol.More
 import com.xunji.note.ui.editor.selectionBarFullOrder
+import com.xunji.note.ui.editor.editorActionIds
+import com.xunji.note.ui.editor.editorActionLabel
+import com.xunji.note.ui.editor.editorActionIcon
+import com.xunji.note.ui.editor.editorBarManageOrder
+import com.xunji.note.ui.editor.editorBarChosen
+import com.xunji.note.ui.editor.editorBarToggle
+import com.xunji.note.ui.editor.editorBarMove
+import com.xunji.note.ui.editor.editorGroupIds
+import com.xunji.note.ui.editor.groupLabel
+import com.xunji.note.ui.editor.groupIcon
+import com.xunji.note.ui.editor.noteMenuManageOrder
+import com.xunji.note.ui.editor.noteMenuToggle
+import com.xunji.note.ui.editor.noteMenuMove
 import com.xunji.note.ui.editor.selectionBarIcon
 import com.xunji.note.ui.editor.selectionBarLabel
 import com.xunji.note.ui.material.GlassSafety
@@ -135,6 +148,9 @@ fun AppearanceScreen(
     var showNavBarSheet by remember { mutableStateOf(false) }
     var showMultiSelectSheet by remember { mutableStateOf(false) }
     var showSelectionBarSheet by remember { mutableStateOf(false) }
+    // 编辑器「底栏按钮」与「笔记操作项」的配置（从编辑器的「笔记操作」面板挪过来的）
+    var showEditorBarSheet by remember { mutableStateOf(false) }
+    var showNoteMenuSheet by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
     val blurProgress = rememberBlurProgress(scrollState)
     var showIconSheet by remember { mutableStateOf(false) }
@@ -432,6 +448,17 @@ fun AppearanceScreen(
                     title = "划词浮层按钮",
                     onClick = { showSelectionBarSheet = true },
                 )
+                // —— 下面两项从编辑器的「笔记操作」面板挪到这里（2026-12-20）——
+                // 理由：它们本来就是**配置项**（配编辑器底栏 / 配「笔记操作」面板放什么），
+                // 不是「对这条笔记做什么操作」，放在设置里更顺，也省得每次要进笔记才能改。
+                ArrowPreference(
+                    title = "笔记操作底栏按钮",
+                    onClick = { showEditorBarSheet = true },
+                )
+                ArrowPreference(
+                    title = "笔记操作项",
+                    onClick = { showNoteMenuSheet = true },
+                )
             }
 
             SmallTitle("应用图标")
@@ -567,6 +594,66 @@ fun AppearanceScreen(
                 Spacer(Modifier.height(24.dp))
             }
         }
+
+            // —— 编辑器底栏按钮：显示 / 隐藏 + 拖动排序（原来在编辑器的「笔记操作」里）——
+            XunjiBottomSheet(
+                show = showEditorBarSheet,
+                onDismissRequest = { showEditorBarSheet = false },
+                title = "笔记操作底栏按钮",
+                insideMargin = DpSize(0.dp, 0.dp),
+            ) {
+                Column {
+                    Spacer(Modifier.height(4.dp))
+                    ToggleOrderList(
+                        items = editorBarManageOrder(settings).map { barId ->
+                            // 分组（插入 / 导出）用组名与组图标，普通项用操作自己的
+                            val isGroup = barId in editorGroupIds
+                            ToggleOrderItem(
+                                barId,
+                                if (isGroup) groupLabel(barId) else editorActionLabel(barId),
+                                if (isGroup) groupIcon(barId) else editorActionIcon(barId),
+                            )
+                        },
+                        // 「在底栏上」= 已选中的那些；其余显示为关
+                        hidden = editorActionIds.filter { it !in editorBarChosen(settings) } +
+                            editorGroupIds.filter { it !in editorBarChosen(settings) },
+                        onToggle = { id ->
+                            repo.updateSettings { s -> editorBarToggle(s, id, id !in editorBarChosen(s)) }
+                        },
+                        onMove = { id, delta ->
+                            repo.updateSettings { s -> editorBarMove(s, id, delta) }
+                        },
+                        hint = "按住上下拖动排序；一排最多显示 5 个。" +
+                            "「插入」「导出」是两颗分组按钮，点开就是小菜单；" +
+                            "关掉它们，里面的操作会回到「笔记操作」里",
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+            }
+
+            // —— 「笔记操作」面板放哪些、什么顺序 ——
+            XunjiBottomSheet(
+                show = showNoteMenuSheet,
+                onDismissRequest = { showNoteMenuSheet = false },
+                title = "笔记操作项",
+                insideMargin = DpSize(0.dp, 0.dp),
+            ) {
+                Column {
+                    Spacer(Modifier.height(4.dp))
+                    ToggleOrderList(
+                        items = noteMenuManageOrder(settings).map { opId ->
+                            ToggleOrderItem(opId, editorActionLabel(opId), editorActionIcon(opId))
+                        },
+                        hidden = settings.noteMenuHidden,
+                        onToggle = { id -> repo.updateSettings { s -> noteMenuToggle(s, id) } },
+                        onMove = { id, delta -> repo.updateSettings { s -> noteMenuMove(s, id, delta) } },
+                        hint = "这里就是「笔记操作」面板里会出现的那几项。" +
+                            "摆在编辑器底栏上的按钮不在此列 —— 想挪进面板，去上面那项里把它们关掉",
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+            }
+
 
         XunjiBottomSheet(
             show = showNavBarSheet,
