@@ -1,6 +1,10 @@
 package com.xunji.note.ui.components
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpSize
 import com.xunji.note.ui.material.xunjiGlassDialogSurface
@@ -42,7 +46,15 @@ fun XunjiBottomSheet(
         onDismissRequest = onDismissRequest,
         insideMargin = insideMargin,
         surface = { xunjiGlassSheetSurface(cornerRadius = cornerRadius, isOverscroll = isOverscroll) },
-        content = content,
+        // ⚠️ miuix 的底部弹层**自己不会滚动**：它按「屏幕高 - 顶部内边距」为上限去量 body，
+        //    内容一超出就被**裁掉**（用户录屏反馈：面板最下面几行卡在屏幕边缘、划也划不动）。
+        //    官方预期就是让调用方在 content 里放可滚动容器 —— 在这里统一加一层，
+        //    20 处弹层一次性都修好，不用逐个改（也就不会有人漏掉）。
+        content = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                content()
+            }
+        },
     )
 }
 

@@ -649,6 +649,23 @@ fun EditorScreen(
     // 两个例外说清楚，别让开关看着像坏了：
     //   · 分组（插入 / 导出）是固定的，关不掉（里面的操作点开菜单就能用）；
     //   · 底栏一排最多 EDITOR_BAR_MAX 个，满了要先关掉一个。
+    /**
+     * 切换浮层面板 —— **同一时刻只允许一个开着**。
+     *
+     * 为什么要有这个统一入口：原来各处都是「先关 A 再开 B」（两句赋值），
+     * 两个标志位在同一帧翻转、关闭动画还没走完 B 就升起来了，
+     * 录屏里就出现过「笔记操作」与「底栏按钮」两层同框、底部互相压着。
+     * 全部走这里之后，「第二个漏关的」这种状态就不可能存在。
+     */
+    fun openSheet(which: String?) {
+        showSheet = which == "menu"
+        showBarSheet = which == "bar"
+        showMenuSheet = which == "items"
+        showFolderSheet = which == "folder"
+        showTagSheet = which == "tag"
+        showStyleSheet = which == "style"
+    }
+
     // 打开任一浮层面板时，把正文的选区收起来。
     // 为什么：选中文字后系统会在选区两端画「文字选择手柄」（顶平底尖的水滴，一左一右），
     // 它是画在覆盖层上的 —— 面板弹起来时那对手柄会浮在面板上方（用户截图里那两个蓝水滴）。
@@ -965,14 +982,14 @@ fun EditorScreen(
                 showSnackbar(if (ok) "已在日历里创建日程" else "这台手机没有可用的日历应用")
             }
 
-            "folder" -> showFolderSheet = true
+            "folder" -> openSheet("folder")
 
             "tag" -> {
                 tagInput = ""
-                showTagSheet = true
+                openSheet("tag")
             }
 
-            "style" -> showStyleSheet = true
+            "style" -> openSheet("style")
 
             "pin" -> {
                 haptics.toggle(!note.pinned)
@@ -2101,7 +2118,7 @@ fun EditorScreen(
                             IconButton(
                                 onClick = {
                                     haptics.tap()
-                                    showSheet = true
+                                    openSheet("menu")
                                 },
                                 backgroundColor = Color.Transparent,
                                 minWidth = 40.dp,
@@ -2284,8 +2301,7 @@ fun EditorScreen(
                         )
                     },
                     onClick = {
-                        showSheet = false
-                        showBarSheet = true
+                        openSheet("bar")
                     },
                 )
                 // 面板自己的显示 / 隐藏 / 排序（和「底栏按钮」同一套）
@@ -2299,8 +2315,7 @@ fun EditorScreen(
                         )
                     },
                     onClick = {
-                        showSheet = false
-                        showMenuSheet = true
+                        openSheet("items")
                     },
                 )
                 Spacer(Modifier.height(12.dp))
