@@ -89,4 +89,4 @@ cp -f "$SRC_ZIP" "$OUT_DIR/$SRC_NAME"
 ls -la "$OUT_DIR" | grep -i xunji || true
 echo "==> 完成："
 echo "    APK    : $OUT_DIR/$APK_NAME（$(du -h "$APK_PATH" | cut -f1)）"
-echo "    源码包 : $OUT_DIR/$(basename "$SRC_ZIP")"
+echo "    源码包 : $OUT_DIR/$SRC_NAME"
