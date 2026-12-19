@@ -199,6 +199,7 @@ import com.xunji.note.ui.components.TagChip
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.icon.symbol.Bookmark
 import top.yukonga.miuix.kmp.icon.symbol.Download
+import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import com.xunji.note.ui.components.TagEditorPanel
 import androidx.compose.runtime.DisposableEffect
 
@@ -250,6 +251,8 @@ fun EditorScreen(
     // 分享笔记（小米那套）单独成一层
     var showShareSheet by remember { mutableStateOf(false) }
     var showBarSheet by remember { mutableStateOf(false) }
+    //「笔记操作」面板自己的显示/隐藏/排序（和「底栏按钮」同一套）
+    var showMenuSheet by remember { mutableStateOf(false) }
     // 标签面板
     var showTagSheet by remember { mutableStateOf(false) }
     var tagInput by remember { mutableStateOf("") }
@@ -627,25 +630,20 @@ fun EditorScreen(
         }
     }
 
-    // —— 底栏按钮：显示 / 隐藏 + 排序（入口在右上角「更多 → 底栏按钮」） ——
+    // —— 底栏按钮：显示 / 隐藏 + 排序（入口在「更多 → 笔记操作 → 底栏按钮」） ——
+    // 「在底栏上」= 在 editorBarChosen 里；开关就是把它加进 / 移出底栏那排。
     val toggleEditorBarItem: (String) -> Unit = { id ->
-        repo.updateSettings { s ->
-            s.copy(
-                editorBarHidden = if (id in s.editorBarHidden) s.editorBarHidden - id else s.editorBarHidden + id,
-            )
-        }
+        repo.updateSettings { s -> editorBarToggle(s, id, id !in editorBarChosen(s)) }
     }
     val moveEditorBarItem: (String, Int) -> Unit = { id, delta ->
-        repo.updateSettings { s ->
-            val list = editorBarFullOrder(s).toMutableList()
-            val index = list.indexOf(id)
-            val target = index + delta
-            if (index >= 0 && target in list.indices) {
-                list[index] = list[target]
-                list[target] = id
-            }
-            s.copy(editorBarOrder = list)
-        }
+        repo.updateSettings { s -> editorBarMove(s, id, delta) }
+    }
+    // —— 笔记操作面板：显示 / 隐藏 + 排序（和底栏同一套 ToggleOrderList） ——
+    val toggleNoteMenuItem: (String) -> Unit = { id ->
+        repo.updateSettings { s -> noteMenuToggle(s, id) }
+    }
+    val moveNoteMenuItem: (String, Int) -> Unit = { id, delta ->
+        repo.updateSettings { s -> noteMenuMove(s, id, delta) }
     }
 
     val customFonts by repo.fonts.collectAsState()
@@ -670,6 +668,249 @@ fun EditorScreen(
         append(" ｜ ")
         if (note.kind == NoteKind.Todo) append("${todos.size} 项") else append("${content.length}字")
     }
+
+    // ══════════════════════════════════════════════════════════
+    //  操作项：标题 / 小字 / 图标 / 「已生效」高亮 / 真正干活
+    //
+    //  这是**唯一**一份实现 —— 「笔记操作」面板和编辑器底栏都调它。
+    //  放在这里是因为下面两处渲染都要用（Kotlin 局部函数得先声明后使用）。
+    //  id 名单见文件末尾的 editorActionIds。
+    // ══════════════════════════════════════════════════════════
+
+    /** 有的标题随当前状态变（收藏 / 删除 / 转换 / 移动都会变）。 */
+    fun actionLabel(id: String): String = when (id) {
+        "star" -> if (note.starred) "取消收藏" else "加入收藏"
+        "table" -> "插入表格"
+        "draw" -> "手绘涂鸦"
+        "record" -> "录音"
+        "camera" -> "拍照插入图片"
+        "find" -> "查找与替换"
+        "history" -> "版本历史"
+        "pdf" -> "导出为 PDF"
+        "html" -> "导出为 HTML"
+        "duplicate" -> "复制笔记"
+        "delete" -> if (settings.useTrash) "移到回收站" else "删除笔记"
+        "todo" -> if (note.kind == NoteKind.Todo) "转为文本笔记" else "转为待办清单"
+        "reminder" -> "设置提醒"
+        "unreminder" -> "取消提醒"
+        "folder" -> repo.folderName(note.folderId)
+            ?.let { "移动到文件夹（当前：$it）" } ?: "移动到文件夹"
+        "tag" -> "标签"
+        "style" -> "样式"
+        "pin" -> if (note.pinned) "取消置顶" else "置顶"
+        "image" -> "图片"
+        else -> id
+    }
+
+    /** 第二行小字；没有就不摆（空串也当没有）。 */
+    fun actionSummary(id: String): String? = when (id) {
+        "record" -> if (note.audios.isEmpty()) null else "已有 ${note.audios.size} 段录音"
+        "history" -> "共 ${repo.revisionCount(noteId)} 个版本"
+        "tag" -> note.tags.take(4).joinToString("  ") { "#$it" }.ifBlank { null }
+        else -> null
+    }
+
+    fun actionIcon(id: String): ImageVector = when (id) {
+        "star" -> (if (note.starred) MiuixIcons.Symbol.Unstar else MiuixIcons.Symbol.Starred)
+            .toImageVector()
+        "table" -> MiuixIcons.Symbol.ListView.toImageVector()
+        "draw" -> MiuixIcons.Symbol.EditSubtitle.toImageVector()
+        "record" -> MiuixIcons.Symbol.Mic.toImageVector()
+        "camera" -> MiuixIcons.Symbol.Photos.toImageVector()
+        "find" -> MiuixIcons.Symbol.Search.toImageVector()
+        "history" -> MiuixIcons.Symbol.Undo.toImageVector()
+        "pdf", "html" -> MiuixIcons.Symbol.Download.toImageVector()
+        "duplicate" -> MiuixIcons.Symbol.Copy.toImageVector()
+        "delete" -> MiuixIcons.Symbol.Delete.toImageVector()
+        "todo" -> (if (note.kind == NoteKind.Todo) MiuixIcons.Symbol.Notes else MiuixIcons.Symbol.Tasks)
+            .toImageVector()
+        "reminder" -> MiuixIcons.Symbol.Alarm.toImageVector()
+        "unreminder" -> MiuixIcons.Symbol.AlarmMuted.toImageVector()
+        "folder" -> MiuixIcons.Symbol.Folder.toImageVector()
+        "tag" -> MiuixIcons.Symbol.Bookmark.toImageVector()
+        "style" -> MiuixIcons.Symbol.EditSubtitle.toImageVector()
+        "pin" -> (if (note.pinned) MiuixIcons.Symbol.Unpin else MiuixIcons.Symbol.Pin)
+            .toImageVector()
+        "image" -> MiuixIcons.Symbol.Photos.toImageVector()
+        else -> MiuixIcons.Symbol.More.toImageVector()
+    }
+
+    /** 处于「已生效」状态的用主题色点一下（和底栏那几颗同一套观感）。 */
+    fun actionActive(id: String): Boolean = when (id) {
+        "star" -> note.starred
+        "pin" -> note.pinned
+        "tag" -> note.tags.isNotEmpty()
+        "reminder" -> note.reminderAt > 0
+        "record" -> recording
+        else -> false
+    }
+
+    /** 干活。面板点一下、底栏点一下，走的都是这里。 */
+    fun runAction(id: String) {
+        when (id) {
+            "star" -> {
+                haptics.toggle(!note.starred)
+                repo.setStarred(noteId, !note.starred)
+            }
+
+            // 在光标（选区末尾）处插入 3×3 的 Markdown 表格模板，光标落到第一格
+            "table" -> {
+                val at = contentValue.selection.max.coerceIn(0, content.length)
+                val needNl = at > 0 && content.getOrNull(at - 1) != '\n'
+                val prefix = if (needNl) "\n" else ""
+                val table = "| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n|  |  |  |\n"
+                val next = content.substring(0, at) + prefix + table + content.substring(at)
+                contentValue = TextFieldValue(next, TextRange(at + prefix.length + 2))
+                showSnackbar("已插入表格（导出 HTML 会渲染成真表格）")
+            }
+
+            "draw" -> showDrawing = true
+
+            // 录音权限按需申请：授权了就直接录，没授权就弹系统申请框
+            "record" -> {
+                if (ContextCompat.checkSelfPermission(
+                        context,
+                        android.Manifest.permission.RECORD_AUDIO,
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) {
+                    startRecording()
+                } else {
+                    recordPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                }
+            }
+
+            "camera" -> launchCamera()
+
+            "find" -> {
+                // 录音中底部已经被录音条占着了，再开查找会两条叠一起
+                if (recording) {
+                    showSnackbar("正在录音，先停止再查找")
+                    return
+                }
+                findQuery = ""
+                replaceQuery = ""
+                findCursor = 0
+                showFind = true
+            }
+
+            "history" -> nav.push(Route.NoteHistory(noteId))
+
+            "pdf" -> {
+                val name = NoteShare.exportPdf(
+                    context = context,
+                    title = title,
+                    content = content,
+                    todos = todos,
+                    isTodo = note.kind == NoteKind.Todo,
+                )
+                // 导出完顺口报一下存到了哪，省得用户去翻文件夹找
+                showSnackbar(
+                    if (name != null) "已导出到 Download/xunji-pdf/$name" else "导出失败",
+                )
+            }
+
+            "html" -> {
+                val name = NoteShare.exportHtml(
+                    context = context,
+                    title = title,
+                    content = content,
+                    todos = todos,
+                    tags = note.tags,
+                    isTodo = note.kind == NoteKind.Todo,
+                    imageCount = note.images.size,
+                )
+                showSnackbar(
+                    if (name != null) "已导出到 Download/xunji-html/$name" else "导出失败",
+                )
+            }
+
+            "duplicate" -> {
+                val newId = repo.duplicate(noteId)
+                if (newId != null) {
+                    showSnackbar("已创建副本")
+                    nav.push(Route.Editor(newId))
+                }
+            }
+
+            "delete" -> {
+                repo.deleteNote(noteId)
+                showSnackbar(if (settings.useTrash) "已移到回收站" else "已删除")
+                nav.pop()
+            }
+
+            // 正文按行与待办项互转（对齐小米的「创建待办」）
+            "todo" -> {
+                if (note.kind == NoteKind.Todo) {
+                    val joined = todos.map { it.text }.filter { it.isNotBlank() }.joinToString("\n")
+                    contentValue = TextFieldValue(joined, TextRange(joined.length))
+                    todos = emptyList()
+                    repo.updateNote(noteId) {
+                        it.copy(kind = NoteKind.Text, content = joined, todos = emptyList())
+                    }
+                    showSnackbar("已转为文本笔记")
+                } else {
+                    val lines = content.lines().map { it.trim() }.filter { it.isNotBlank() }
+                    val newTodos = if (lines.isEmpty()) {
+                        if (todos.isEmpty()) {
+                            listOf(TodoItem(id = java.util.UUID.randomUUID().toString()))
+                        } else {
+                            todos
+                        }
+                    } else {
+                        lines.map { TodoItem(id = java.util.UUID.randomUUID().toString(), text = it) }
+                    }
+                    todos = newTodos
+                    contentValue = TextFieldValue("")
+                    repo.updateNote(noteId) {
+                        it.copy(kind = NoteKind.Todo, todos = newTodos, content = "")
+                    }
+                    showSnackbar("已转为待办清单")
+                }
+            }
+
+            "reminder" -> {
+                ensureNotifPermission()
+                // 默认给「一小时后」（已有未过期的提醒就沿用）
+                val base = if (note.reminderAt > System.currentTimeMillis()) {
+                    note.reminderAt
+                } else {
+                    System.currentTimeMillis() + 60 * 60 * 1000L
+                }
+                val c = java.util.Calendar.getInstance().apply { timeInMillis = base }
+                reminderYear = c.get(java.util.Calendar.YEAR)
+                reminderMonth = c.get(java.util.Calendar.MONTH) + 1
+                reminderDay = c.get(java.util.Calendar.DAY_OF_MONTH)
+                reminderStep = 1
+            }
+
+            "unreminder" -> {
+                repo.setReminder(noteId, 0L)
+                ReminderScheduler.cancel(context, noteId)
+                showSnackbar("已取消提醒")
+            }
+
+            "folder" -> showFolderSheet = true
+
+            "tag" -> {
+                tagInput = ""
+                showTagSheet = true
+            }
+
+            "style" -> showStyleSheet = true
+
+            "pin" -> {
+                haptics.toggle(!note.pinned)
+                repo.setPinned(noteId, !note.pinned)
+                showSnackbar(if (note.pinned) "已取消置顶" else "已置顶")
+            }
+
+            "image" -> pickImage.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
+        }
+    }
+
+
 
     XunjiPage(
         recordProgress = { xunjiScrollTick(scrollState) },
@@ -1418,11 +1659,8 @@ fun EditorScreen(
                 )
             }
 
-            val editorBarItems = editorBarFullOrder(settings)
-                .filter { it !in settings.editorBarHidden }
-                .ifEmpty { editorBarItemIds }
-                // 一排最多 5 个：再多就挤到一起了（想显示别的就去「底栏按钮」里取舍）
-                .take(EDITOR_BAR_MAX)
+            // 底栏那排：读「已选中且在显示范围内的前 5 个」（见文件末尾 editorBarVisibleIds）
+            val editorBarItems = editorBarVisibleIds(settings)
             // 查找面板和底部工具栏占同一处，查找时让工具栏退场
             if (!hasSelection && !showFind && !recording) {
                 Row(
@@ -1438,88 +1676,27 @@ fun EditorScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    // 通用渲染：图标 / 标题 / 动作全来自上面那份登记表（面板与底栏同源）
                     editorBarItems.forEach { barId ->
-                        when (barId) {
-                            "style" -> IconButton(
-                                onClick = {
-                                    haptics.tap()
-                                    showStyleSheet = true
+                        IconButton(
+                            onClick = {
+                                haptics.tap()
+                                runAction(barId)
+                            },
+                            backgroundColor = Color.Transparent,
+                            minWidth = 48.dp,
+                            minHeight = 48.dp,
+                        ) {
+                            Icon(
+                                imageVector = actionIcon(barId),
+                                contentDescription = actionLabel(barId),
+                                modifier = Modifier.size(22.dp),
+                                tint = if (actionActive(barId)) {
+                                    MiuixTheme.colorScheme.primary
+                                } else {
+                                    MiuixTheme.colorScheme.onSurface
                                 },
-                                backgroundColor = Color.Transparent,
-                                minWidth = 48.dp,
-                                minHeight = 48.dp,
-                            ) {
-                                Icon(
-                                    imageVector = MiuixIcons.Symbol.EditSubtitle.toImageVector(),
-                                    contentDescription = "样式",
-                                    modifier = Modifier.size(22.dp),
-                                    tint = MiuixTheme.colorScheme.onSurface,
-                                )
-                            }
-
-                            "pin" -> IconButton(
-                                onClick = {
-                                    haptics.toggle(!note.pinned)
-                                    repo.setPinned(noteId, !note.pinned)
-                                    showSnackbar(if (note.pinned) "已取消置顶" else "已置顶")
-                                },
-                                backgroundColor = Color.Transparent,
-                                minWidth = 48.dp,
-                                minHeight = 48.dp,
-                            ) {
-                                Icon(
-                                    imageVector = (
-                                        if (note.pinned) MiuixIcons.Symbol.Unpin else MiuixIcons.Symbol.Pin
-                                        ).toImageVector(),
-                                    contentDescription = if (note.pinned) "取消置顶" else "置顶",
-                                    modifier = Modifier.size(22.dp),
-                                    tint = if (note.pinned) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                                )
-                            }
-
-                            "image" -> IconButton(
-                                onClick = {
-                                    haptics.tap()
-                                    pickImage.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                    )
-                                },
-                                backgroundColor = Color.Transparent,
-                                minWidth = 48.dp,
-                                minHeight = 48.dp,
-                            ) {
-                                Icon(
-                                    imageVector = MiuixIcons.Symbol.Photos.toImageVector(),
-                                    contentDescription = "图片",
-                                    modifier = Modifier.size(22.dp),
-                                    tint = MiuixTheme.colorScheme.onSurface,
-                                )
-                            }
-
-                            "tag" -> IconButton(
-                                onClick = {
-                                    haptics.tap()
-                                    tagInput = ""
-                                    showTagSheet = true
-                                },
-                                backgroundColor = Color.Transparent,
-                                minWidth = 48.dp,
-                                minHeight = 48.dp,
-                            ) {
-                                Icon(
-                                    imageVector = MiuixIcons.Symbol.Bookmark.toImageVector(),
-                                    contentDescription = "标签",
-                                    // 这条已经有标签就用主题色点一下，一眼看得出
-                                    tint = if (note.tags.isNotEmpty()) {
-                                        MiuixTheme.colorScheme.primary
-                                    } else {
-                                        MiuixTheme.colorScheme.onSurface
-                                    },
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-
-                            else -> Unit
+                            )
                         }
                     }
                 }
@@ -1786,349 +1963,34 @@ fun EditorScreen(
         ) {
             Column {
                 SettingsCard {
-                BasicComponent(
-                    title = if (note.starred) "取消收藏" else "加入收藏",
-                    startAction = {
-                        Icon(
-                            imageVector = (if (note.starred) MiuixIcons.Symbol.Unstar else MiuixIcons.Symbol.Starred).toImageVector(),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    onClick = {
-                        repo.setStarred(noteId, !note.starred)
-                        showSheet = false
-                    },
-                )
-                BasicComponent(
-                    title = "插入表格",
-                    startAction = {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.ListView.toImageVector(),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    onClick = {
-                        showSheet = false
-                        // 在光标（选区末尾）处插入 3×3 的 Markdown 表格模板，光标落到第一格
-                        val at = contentValue.selection.max.coerceIn(0, content.length)
-                        val needNl = at > 0 && content.getOrNull(at - 1) != '\n'
-                        val prefix = if (needNl) "\n" else ""
-                        val table = "| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n|  |  |  |\n"
-                        val next = content.substring(0, at) + prefix + table + content.substring(at)
-                        contentValue = TextFieldValue(
-                            next,
-                            TextRange(at + prefix.length + 2),   // 落在第一格开头
-                        )
-                        showSnackbar("已插入表格（导出 HTML 会渲染成真表格）")
-                    },
-                )
-                BasicComponent(
-                    title = "手绘涂鸦",
-                    startAction = {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.EditSubtitle.toImageVector(),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    onClick = {
-                        showSheet = false
-                        showDrawing = true
-                    },
-                )
-                BasicComponent(
-                    title = "录音",
-                    summary = if (note.audios.isEmpty()) null else "已有 ${note.audios.size} 段录音",
-                    startAction = {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.Mic.toImageVector(),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    onClick = {
-                        showSheet = false
-                        if (ContextCompat.checkSelfPermission(
-                                context,
-                                android.Manifest.permission.RECORD_AUDIO,
-                            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                        ) {
-                            startRecording()
-                        } else {
-                            recordPermission.launch(android.Manifest.permission.RECORD_AUDIO)
-                        }
-                    },
-                )
-                BasicComponent(
-                    title = "拍照插入图片",
-                    startAction = {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.Photos.toImageVector(),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    onClick = {
-                        showSheet = false
-                        launchCamera()
-                    },
-                )
-                BasicComponent(
-                    title = "查找与替换",
-                    startAction = {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.Search.toImageVector(),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    onClick = {
-                        showSheet = false
-                        // 录音中底部已经被录音条占着了，再开查找会两条叠一起
-                        if (recording) {
-                            showSnackbar("正在录音，先停止再查找")
-                            return@BasicComponent
-                        }
-                        findQuery = ""
-                        replaceQuery = ""
-                        findCursor = 0
-                        showFind = true
-                    },
-                )
-                // 版本历史关掉之后，这个入口也一起收起来 ——
-                // 点进去只会看到空列表（一条版本都不会再记），留在菜单里是白占一行。
-                if (settings.revisionEnabled) {
-                    BasicComponent(
-                        title = "版本历史",
-                        summary = "共 ${repo.revisionCount(noteId)} 个版本",
-                        startAction = {
-                            Icon(
-                                imageVector = MiuixIcons.Symbol.Undo.toImageVector(),
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        },
-                        onClick = {
-                            showSheet = false
-                            nav.push(Route.NoteHistory(noteId))
-                        },
-                    )
+                // —— 面板内容按「笔记操作」的配置渲染（显示 / 隐藏 / 排序） ——
+                // **互斥**：底栏正显示着的操作，这里就不再出现（同一个操作只在一处）。
+                val barOnEditor = editorBarVisibleIds(settings)
+                val menuIds = noteMenuFullOrder(settings)
+                    .filter { it !in settings.noteMenuHidden }
+                    .filter { it !in barOnEditor }
+                    // 版本历史关掉后入口也一起收起来（点进去只会看到空列表）
+                    .filter { it != "history" || settings.revisionEnabled }
+                // 「取消提醒」不进配置列表：它只在设了提醒时才有意义，且要紧跟「设置提醒」
+                val menuWithExtras = if (note.reminderAt > 0) {
+                    menuIds.flatMap { id -> if (id == "reminder") listOf(id, "unreminder") else listOf(id) }
+                } else {
+                    menuIds
                 }
-                BasicComponent(
-                    title = "导出为 PDF",
-                    startAction = {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.Download.toImageVector(),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    onClick = {
-                        showSheet = false
-                        val name = NoteShare.exportPdf(
-                            context = context,
-                            title = title,
-                            content = content,
-                            todos = todos,
-                            isTodo = note.kind == NoteKind.Todo,
-                        )
-                        // 导出完顺口报一下存到了哪，省得用户去翻文件夹找
-                        if (name != null) {
-                            showSnackbar("已导出到 Download/xunji-pdf/$name")
-                        } else {
-                            showSnackbar("导出失败")
-                        }
-                    },
-                )
-                BasicComponent(
-                    title = "导出为 HTML",
-                    startAction = {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.Download.toImageVector(),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    onClick = {
-                        showSheet = false
-                        val name = NoteShare.exportHtml(
-                            context = context,
-                            title = title,
-                            content = content,
-                            todos = todos,
-                            tags = note.tags,
-                            isTodo = note.kind == NoteKind.Todo,
-                            imageCount = note.images.size,
-                        )
-                        if (name != null) {
-                            showSnackbar("已导出到 Download/xunji-html/$name")
-                        } else {
-                            showSnackbar("导出失败")
-                        }
-                    },
-                )
-                BasicComponent(
-                    title = "复制笔记",
-                    startAction = {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.Copy.toImageVector(),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    onClick = {
-                        val newId = repo.duplicate(noteId)
-                        showSheet = false
-                        if (newId != null) {
-                            showSnackbar("已创建副本")
-                            nav.push(Route.Editor(newId))
-                        }
-                    },
-                )
-
-                BasicComponent(
-                    title = if (settings.useTrash) "移到回收站" else "删除笔记",
-                    startAction = {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.Delete.toImageVector(),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    onClick = {
-                        repo.deleteNote(noteId)
-                        showSheet = false
-                        showSnackbar(if (settings.useTrash) "已移到回收站" else "已删除")
-                        nav.pop()
-                    },
-                )
-                // —— 转为待办清单 / 转为文本笔记：正文按行与待办项互转（对齐小米的「创建待办」） ——
-                BasicComponent(
-                    title = if (note.kind == NoteKind.Todo) "转为文本笔记" else "转为待办清单",
-                    startAction = {
-                        Icon(
-                            imageVector = if (note.kind == NoteKind.Todo) {
-                                MiuixIcons.Symbol.Notes.toImageVector()
-                            } else {
-                                MiuixIcons.Symbol.Tasks.toImageVector()
-                            },
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    onClick = {
-                        showSheet = false
-                        if (note.kind == NoteKind.Todo) {
-                            val joined = todos.map { it.text }.filter { it.isNotBlank() }.joinToString("\n")
-                            contentValue = TextFieldValue(joined, TextRange(joined.length))
-                            todos = emptyList()
-                            repo.updateNote(noteId) {
-                                it.copy(kind = NoteKind.Text, content = joined, todos = emptyList())
-                            }
-                            showSnackbar("已转为文本笔记")
-                        } else {
-                            val lines = content.lines().map { it.trim() }.filter { it.isNotBlank() }
-                            val newTodos = if (lines.isEmpty()) {
-                                if (todos.isEmpty()) {
-                                    listOf(TodoItem(id = java.util.UUID.randomUUID().toString()))
-                                } else {
-                                    todos
-                                }
-                            } else {
-                                lines.map { TodoItem(id = java.util.UUID.randomUUID().toString(), text = it) }
-                            }
-                            todos = newTodos
-                            contentValue = TextFieldValue("")
-                            repo.updateNote(noteId) {
-                                it.copy(kind = NoteKind.Todo, todos = newTodos, content = "")
-                            }
-                            showSnackbar("已转为待办清单")
-                        }
-                    },
-                )
-                BasicComponent(
-                    title = if (note.reminderAt > 0) {
-                        // 已设提醒时用图标（主题色铃铛）体现，不再把整串时间写进标题
-                        "设置提醒"
-                    } else {
-                        "设置提醒"
-                    },
-                    startAction = {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.Alarm.toImageVector(),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    onClick = {
-                        showSheet = false
-                        ensureNotifPermission()
-                        val base = if (note.reminderAt > System.currentTimeMillis()) {
-                            note.reminderAt
-                        } else {
-                            System.currentTimeMillis() + 60 * 60 * 1000L   // 默认给「一小时后」
-                        }
-                        val c = java.util.Calendar.getInstance().apply { timeInMillis = base }
-                        reminderYear = c.get(java.util.Calendar.YEAR)
-                        reminderMonth = c.get(java.util.Calendar.MONTH) + 1
-                        reminderDay = c.get(java.util.Calendar.DAY_OF_MONTH)
-                        reminderStep = 1
-                    },
-                )
-                if (note.reminderAt > 0) {
+                menuWithExtras.forEach { opId ->
                     BasicComponent(
-                        title = "取消提醒",
+                        title = actionLabel(opId),
+                        summary = actionSummary(opId),
                         startAction = {
                             Icon(
-                                imageVector = MiuixIcons.Symbol.AlarmMuted.toImageVector(),
+                                imageVector = actionIcon(opId),
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp),
                             )
                         },
                         onClick = {
                             showSheet = false
-                            repo.setReminder(noteId, 0L)
-                            ReminderScheduler.cancel(context, noteId)
-                            showSnackbar("已取消提醒")
-                        },
-                    )
-                }
-                BasicComponent(
-                    title = repo.folderName(note.folderId)?.let { "移动到文件夹（当前：$it）" } ?: "移动到文件夹",
-                    startAction = {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.Folder.toImageVector(),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    onClick = {
-                        showSheet = false
-                        showFolderSheet = true
-                    },
-                )
-                // 底栏已经有「标签」按钮时，这一行就收起来 —— 同一个入口不摆两处。
-                // （底栏那个排在最前面，按一下就到；这里再放一个只会让人分不清该点哪个）
-                val tagOnEditorBar = "tag" in editorBarFullOrder(settings) &&
-                    "tag" !in settings.editorBarHidden
-                if (!tagOnEditorBar) {
-                    BasicComponent(
-                        title = "标签",
-                        // 已加过就顺手把标签列出来（没加过就不摆小字）
-                        summary = note.tags.take(4).joinToString("  ") { "#$it" }.ifBlank { null },
-                        startAction = {
-                            Icon(
-                                imageVector = MiuixIcons.Symbol.Bookmark.toImageVector(),
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        },
-                        onClick = {
-                            showSheet = false
-                            tagInput = ""
-                            showTagSheet = true
+                            runAction(opId)
                         },
                     )
                 }
@@ -2145,6 +2007,21 @@ fun EditorScreen(
                     onClick = {
                         showSheet = false
                         showBarSheet = true
+                    },
+                )
+                // 面板自己的显示 / 隐藏 / 排序（和「底栏按钮」同一套）
+                BasicComponent(
+                    title = "笔记操作项",
+                    startAction = {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.Sort1.toImageVector(),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = {
+                        showSheet = false
+                        showMenuSheet = true
                     },
                 )
                 Spacer(Modifier.height(12.dp))
@@ -2191,6 +2068,7 @@ fun EditorScreen(
         }
 
         // —— 底栏按钮：显示 / 隐藏 + 长按拖动排序（和外观页的「底栏标签」同一套） ——
+        // 「打开」= 放到编辑器底栏上；关掉的操作**会自动回到「笔记操作」面板**里（同一操作只在一处）。
         XunjiBottomSheet(
             show = showBarSheet,
             onDismissRequest = { showBarSheet = false },
@@ -2200,14 +2078,38 @@ fun EditorScreen(
             Column {
                 Spacer(Modifier.height(4.dp))
                 ToggleOrderList(
-                    items = editorBarFullOrder(settings).map { barId ->
-                        ToggleOrderItem(barId, editorBarLabel(barId), editorBarIcon(barId))
+                    items = editorBarManageOrder(settings).map { barId ->
+                        ToggleOrderItem(barId, actionLabel(barId), actionIcon(barId))
                     },
-                    hidden = settings.editorBarHidden,
+                    // 「在底栏上」= 选中那几个；没用上的开关就是关的
+                    hidden = editorActionIds.filter { it !in editorBarChosen(settings) },
                     onToggle = toggleEditorBarItem,
                     onMove = moveEditorBarItem,
-                    // 明确写出上限，免得用户以为隐藏了没用
-                    hint = "按住上下拖动排序；一排最多显示 $EDITOR_BAR_MAX 个",
+                    // 明确写出上限与互斥规则，免得用户以为关掉就没了
+                    hint = "按住上下拖动排序；一排最多显示 $EDITOR_BAR_MAX 个，" +
+                        "多出来的会自动回到「笔记操作」里",
+                )
+                Spacer(Modifier.height(40.dp))
+            }
+        }
+
+        // —— 笔记操作项：面板里放哪些、什么顺序（和「底栏按钮」同一套） ——
+        XunjiBottomSheet(
+            show = showMenuSheet,
+            onDismissRequest = { showMenuSheet = false },
+            title = "笔记操作项",
+            insideMargin = DpSize(0.dp, 0.dp),
+        ) {
+            Column {
+                Spacer(Modifier.height(4.dp))
+                ToggleOrderList(
+                    items = noteMenuFullOrder(settings).map { opId ->
+                        ToggleOrderItem(opId, actionLabel(opId), actionIcon(opId))
+                    },
+                    hidden = settings.noteMenuHidden,
+                    onToggle = toggleNoteMenuItem,
+                    onMove = moveNoteMenuItem,
+                    hint = "按住上下拖动排序；放在编辑器底栏上的操作不会在这里重复出现",
                 )
                 Spacer(Modifier.height(40.dp))
             }
@@ -2552,44 +2454,122 @@ private data class EditorSnapshot(
 )
 
 /**
- * 编辑器**底栏**按钮的固定候选（实际顺序以设置里的 editorBarOrder 为准）。
- * 撤销 / 重做 / 更多 都在顶栏（撤销与重做只在有改动时出现），底栏只留这三颗。
+ * ═══════════ 编辑器操作项：统一登记表 ═══════════
+ *
+ * 「笔记操作」面板（右上角「更多 → 笔记操作」）与**编辑器底栏**共用这一份 id 与动作 ——
+ * 两边不各写一套（那是最容易「改一处忘一处」的做法）。
+ *
+ * **互斥规则（用户明确要求）：同一个操作只在一处出现**
+ *   · 底栏正显示着的 → 面板里不再出现；
+ *   · 面板里显示的 → 底栏不会再放一个。
+ * 落地就是两个 filter：面板渲染处 `filter { it !in editorBarVisibleIds(settings) }`。
+ *
+ * ⚠️ 以后加新操作要做四件事：① 这里加进 [editorActionIds]；② `actionLabel / actionIcon /
+ *    runAction` 三个局部函数各补一个分支（在 EditorScreen 里）；③ 想让它默认出现在底栏，
+ *    再加进 [editorBarDefaultIds]（不加就只在面板里，用户可手动挪到底栏）。
  */
-private val editorBarItemIds = listOf("style", "pin", "image", "tag")
+internal val editorActionIds = listOf(
+    // —— 默认在「笔记操作」面板里 ——
+    "star", "table", "draw", "record", "camera", "find", "history",
+    "pdf", "html", "duplicate", "delete", "todo", "reminder", "folder", "tag",
+    // —— 默认在编辑器底栏那几颗 ——
+    "style", "pin", "image",
+)
+
+/**
+ * 底栏默认会有哪几颗 —— **只有这几个会往老设置里自动补**。
+ *
+ * 其余操作要用户在「底栏按钮」里手动打开才会进底栏；否则一升级，底栏就会挤满十几个图标。
+ */
+private val editorBarDefaultIds = listOf("style", "pin", "image", "tag")
 
 /**
  * 编辑器底栏最多同时显示几个按钮。
  *
  * 超过就不放了 —— 5 个已经占满一行（每个 48dp + 间距），再多会挤到一起。
- * 想显示的按钮超过这个数时，靠「底栏按钮」里隐藏其余几项来取舍。
+ * 想显示的按钮超过这个数时，靠「底栏按钮」里关掉其余几项来取舍；
+ * 关掉的那些**会自动回到「笔记操作」面板里**（见上面的互斥规则）。
  */
 private const val EDITOR_BAR_MAX = 5
 
-private fun editorBarLabel(id: String): String = when (id) {
-    "undo" -> "撤销"
-    "redo" -> "重做"
-    "style" -> "样式"
-    "pin" -> "置顶"
-    "image" -> "图片"
-    "tag" -> "标签"
-    "more" -> "更多"
-    else -> id
+/** 面板顺序：设置里记过的在前，没记过的按登记表顺序补末尾（和底栏同一套口径）。 */
+internal fun noteMenuFullOrder(settings: AppSettings): List<String> =
+    settings.noteMenuOrder.filter { it in editorActionIds } +
+        editorActionIds.filter { it !in settings.noteMenuOrder }
+
+/** 底栏上「选中」的操作（老设置里只存了三颗，`tag` 由这里补上；被隐藏的不算）。 */
+internal fun editorBarChosen(settings: AppSettings): List<String> =
+    (settings.editorBarOrder.filter { it in editorActionIds } +
+        editorBarDefaultIds.filter { it !in settings.editorBarOrder })
+        .distinct()
+        .filterNot { it in settings.editorBarHidden }
+
+/**
+ * 底栏**实际显示**的那排（也就是「在底栏上」的最终答案，面板的互斥 filter 用它）。
+ *
+ * 全部被关掉时回落到默认那几颗 —— 和划词浮层「全藏起来回落默认那排」同一口径，
+ * 不然底栏会变成一条空胶囊，看着像坏了。
+ */
+internal fun editorBarVisibleIds(settings: AppSettings): List<String> {
+    fun usable(id: String) = id != "history" || settings.revisionEnabled
+    return editorBarChosen(settings)
+        .filter { usable(it) }
+        .take(EDITOR_BAR_MAX)
+        .ifEmpty { editorBarDefaultIds.filter { usable(it) }.take(EDITOR_BAR_MAX) }
 }
 
-/** 完整顺序：设置里没记过的新按钮补在末尾（以后再加按钮也不会丢）。 */
-private fun editorBarFullOrder(settings: AppSettings): List<String> =
-    settings.editorBarOrder.filter { it in editorBarItemIds } +
-        editorBarItemIds.filter { it !in settings.editorBarOrder }
+/** 「底栏按钮」管理列表的顺序：选中的在前，其余候选（含被关掉的）补在后面，方便拖进来。 */
+internal fun editorBarManageOrder(settings: AppSettings): List<String> =
+    editorBarChosen(settings) + editorActionIds.filter { it !in editorBarChosen(settings) }
 
-/** 底栏按钮在「底栏按钮」列表里显示的小图标。 */
-private fun editorBarIcon(id: String): ImageVector = when (id) {
-    "undo" -> MiuixIcons.Symbol.Undo.toImageVector()
-    "redo" -> MiuixIcons.Symbol.Redo.toImageVector()
-    "style" -> MiuixIcons.Symbol.EditSubtitle.toImageVector()
-    "pin" -> MiuixIcons.Symbol.Pin.toImageVector()
-    "image" -> MiuixIcons.Symbol.Photos.toImageVector()
-    "tag" -> MiuixIcons.Symbol.Bookmark.toImageVector()
-    else -> MiuixIcons.Symbol.More.toImageVector()
+/** 打开 / 关掉某个操作在底栏上的显示。 */
+internal fun editorBarToggle(settings: AppSettings, id: String, on: Boolean): AppSettings {
+    val order = settings.editorBarOrder.filter { it in editorActionIds }.toMutableList()
+    val hidden = settings.editorBarHidden.toMutableList()
+    if (on) {
+        if (id !in order) order.add(id)
+        hidden.remove(id)
+    } else {
+        order.remove(id)
+        if (id !in hidden) hidden.add(id)
+    }
+    return settings.copy(editorBarOrder = order, editorBarHidden = hidden)
+}
+
+/** 底栏拖动排序：还没在底栏上的项，拖一下就顺手放到底栏（否则「拖不动」会被当成坏了）。 */
+internal fun editorBarMove(settings: AppSettings, id: String, delta: Int): AppSettings {
+    val list = editorBarChosen(settings).toMutableList()
+    val index = list.indexOf(id)
+    if (index < 0) return editorBarToggle(settings, id, true)
+    val target = index + delta
+    if (target in list.indices) {
+        list[index] = list[target]
+        list[target] = id
+    }
+    return settings.copy(editorBarOrder = list)
+}
+
+/** 打开 / 关掉某个操作在「笔记操作」面板里的显示。 */
+internal fun noteMenuToggle(settings: AppSettings, id: String): AppSettings {
+    val hidden = if (id in settings.noteMenuHidden) {
+        settings.noteMenuHidden - id
+    } else {
+        settings.noteMenuHidden + id
+    }
+    // 顺手把完整顺序落进 order：以后新增操作也不会因为「没记过」而被丢掉
+    return settings.copy(noteMenuOrder = noteMenuFullOrder(settings), noteMenuHidden = hidden)
+}
+
+/** 面板拖动排序（记得把登记表里还漏的补在末尾，别拖一次就丢项）。 */
+internal fun noteMenuMove(settings: AppSettings, id: String, delta: Int): AppSettings {
+    val list = noteMenuFullOrder(settings).toMutableList()
+    val index = list.indexOf(id)
+    val target = index + delta
+    if (index >= 0 && target in list.indices) {
+        list[index] = list[target]
+        list[target] = id
+    }
+    return settings.copy(noteMenuOrder = list + editorActionIds.filter { it !in list })
 }
 
 

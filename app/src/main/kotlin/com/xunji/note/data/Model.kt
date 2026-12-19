@@ -151,9 +151,18 @@ data class AppSettings(
     // 多选操作栏：顺序与逐个隐藏（id: delete / private / pin / move）
     val multiSelectOrder: List<String> = listOf("delete", "private", "pin", "move", "tag"),
     val multiSelectHidden: List<String> = emptyList(),
-    // 编辑器底栏按钮：顺序与逐个隐藏（id: style / pin / image；撤销、重做与更多都在顶栏）
+    // 编辑器底栏按钮：顺序与逐个隐藏（id 见 EditorScreen.editorActionIds；
+    // 撤销、重做与更多都在顶栏。默认只放三颗，其余操作要手动打开才会进底栏）
     val editorBarOrder: List<String> = listOf("style", "pin", "image"),
     val editorBarHidden: List<String> = emptyList(),
+    // 笔记操作面板（「更多 → 笔记操作」）的项与顺序
+    // 和编辑器底栏共用同一份登记表（EditorScreen.editorActionIds）：
+    // **底栏显示着的操作不会在面板里重复出现，反之亦然**（同一个操作只在一处）
+    val noteMenuOrder: List<String> = listOf(
+        "star", "table", "draw", "record", "camera", "find", "history",
+        "pdf", "html", "duplicate", "delete", "todo", "reminder", "folder", "tag",
+    ),
+    val noteMenuHidden: List<String> = emptyList(),
     // 划词浮层的按钮：顺序与逐个隐藏
     // （id: copy / cut / selectAll / format / todo / speak / share / delete）
     val selectionBarOrder: List<String> =
