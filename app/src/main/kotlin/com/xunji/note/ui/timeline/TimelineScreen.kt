@@ -5,9 +5,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -163,7 +165,10 @@ private fun TimelineRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 22.dp, end = 22.dp),
+            .padding(start = 22.dp, end = 22.dp)
+            // height(IntrinsicSize.Min)：让左边那条竖线能拿整行的实际高度。
+            // 之前是写死 64dp —— 卡片一旦比它高（多行摘要、带标签），线就断了。
+            .height(IntrinsicSize.Min),
         verticalAlignment = Alignment.Top,
     ) {
         Column(
@@ -185,7 +190,7 @@ private fun TimelineRow(
             Box(
                 modifier = Modifier
                     .width(2.dp)
-                    .height(64.dp)
+                    .fillMaxHeight()
                     .background(MiuixTheme.colorScheme.outline.copy(alpha = 0.25f)),
             )
         }

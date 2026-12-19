@@ -363,14 +363,8 @@ fun createNote(kind: NoteKind = NoteKind.Text, title: String = "", content: Stri
         return expired.size
     }
 
-    /** 回收站里还有多少条是「已经过期、下次启动就会被清掉」的（给设置页显示用）。 */
-    fun expiredTrashCount(): Int {
-        val settings = _settings.value
-        if (!settings.useTrash || !settings.trashAutoPurge) return 0
-        val keepDays = settings.trashKeepDays.coerceIn(1, 3650)
-        val deadline = System.currentTimeMillis() - keepDays.toLong() * 24L * 60L * 60L * 1000L
-        return _notes.value.count { it.isDeleted && (it.deletedAt ?: 0L) in 1..deadline }
-    }
+    // 说明：曾经还有个 expiredTrashCount（算「已过期条数」给设置页显示），
+    // 回收站页改成逐条显示「还有 N 天」之后它就没用了，已删除（避免留死代码）。
 
     // ---------- 文件夹 ----------
 

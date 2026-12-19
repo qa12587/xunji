@@ -99,8 +99,6 @@ class NoteStore(baseDir: File) {
 
     fun audioFile(name: String): File = File(audiosDir, name)
 
-    fun listAudioFiles(): List<File> = audiosDir.listFiles()?.toList().orEmpty()
-
     /** 把一段录音（临时文件）搬进附件目录，返回内部文件名。 */
     fun importAudio(source: File, extensionHint: String? = "m4a"): String? = runCatching {
         val ext = extensionHint

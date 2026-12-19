@@ -456,17 +456,28 @@ tbody tr:nth-child(even) { background:#FBFBFC; }
      * 链接先做（那时文本还没被替换成标签，正则不会被已生成的 <a> 干扰）。
      */
     private fun inline(text: String): String {
+        // ⚠️ 顺序很关键：网址要**先抽出来占位**再转义。
+        // 如果先 escapeHtml 再匹配，URL 里的 & 已经变成 &amp;，
+        // 生成的 <a href> 就会带上 &amp; —— 带查询参数的链接一点就坏。
+        val links = Regex("https?://[^\\s，。；：！？、（）【】「」《》|]+")
+            .findAll(text)
+            .map { it.value }
+            .toList()
         var t = escapeHtml(text)
-        // 竖线要排掉：表格单元格里 URL 后面紧跟 `|`，不排会把分隔符吃进链接
-        t = Regex("https?://[^\\s，。；：！？、（）【】「」《》|]+").replace(t) { m ->
-            val url = m.value
-            "<a href=\"$url\">$url</a>"
+        links.forEachIndexed { index, url ->
+            t = t.replace(escapeHtml(url), "@@LINK$index@@")
         }
+        // 行内样式：**粗** 必须排在 *斜* 前面，否则单个 * 会把 ** 吃掉一半
         t = Regex("\\*\\*(.+?)\\*\\*").replace(t) { m -> "<strong>${m.groupValues[1]}</strong>" }
         t = Regex("__([^_]+?)__").replace(t) { m -> "<strong>${m.groupValues[1]}</strong>" }
         t = Regex("~~(.+?)~~").replace(t) { m -> "<del>${m.groupValues[1]}</del>" }
         t = Regex("`([^`]+?)`").replace(t) { m -> "<code>${m.groupValues[1]}</code>" }
         t = Regex("\\*([^*\\n]+?)\\*").replace(t) { m -> "<em>${m.groupValues[1]}</em>" }
+        // 占位符换回真正的链接：href 用原始 URL（浏览器的地址栏要的是真地址），
+        // 显示文本用转义后的（免得用户写的 < & 在页面上被当成标签）
+        links.forEachIndexed { index, url ->
+            t = t.replace("@@LINK$index@@", "<a href=\"$url\">${escapeHtml(url)}</a>")
+        }
         return t
     }
 

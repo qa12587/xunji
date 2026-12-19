@@ -56,6 +56,7 @@ fun subtitleOf(settings: AppSettings, text: String): String =
 fun smallHint(settings: AppSettings, text: String?): String? =
     if (settings.hidesSmallText(SMALL_TEXT_SETTINGS) || text.isNullOrBlank()) null else text
 
-/** 菜单 / 面板里“当前值”那种小字。 */
-fun menuHint(settings: AppSettings, text: String?): String? =
-    if (settings.hidesSmallText(SMALL_TEXT_MENU) || text.isNullOrBlank()) null else text
+/** 说明：菜单/面板里的「当前值」原本走 [menuHint]，后来按用户口径改成**永远显示**
+ * （那是状态不是提示，藏了就看不出现在用的是哪种视图/排序）。
+ * 常量 [SMALL_TEXT_MENU] 保留着，将来若有别的小字要归到这一档可以直接用。
+ */

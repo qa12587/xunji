@@ -64,9 +64,10 @@ class BackupManager(private val context: Context, private val repo: NoteReposito
             } else {
                 emptyList()
             }
-            // 录音附件：笔记里引用的音频文件。不带上的话换机恢复后录音全丢
-            // （notes.json 里只存文件名，文件本体得跟着走）。
-            val audioFiles: List<File> = if (settings.backupIncludeImages) {
+            // 录音附件：跟着「笔记与文件夹」那个开关走，**不要绑在图片开关上** ——
+            // 用户关掉「图片附件」是为了少传图，不代表要把录音也丢掉；
+            // 绑错开关的话录音会静默消失（扫代码时发现）。
+            val audioFiles: List<File> = if (settings.backupIncludeNotes) {
                 audiosDir().listFiles()?.filter { it.isFile }.orEmpty()
             } else {
                 emptyList()

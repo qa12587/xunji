@@ -486,6 +486,12 @@ fun EditorScreen(
         }
     }
 
+    // 离开这条笔记时把录音器收干净：正在录就直接丢弃（不然麦克风一直被占着、
+    // 临时文件也留在 cache 里 —— 这是扫代码时发现的真 bug）
+    DisposableEffect(noteId) {
+        onDispose { recorder.cancel() }
+    }
+
     // 录音计时；同时兼「超时保险丝」：到上限自动停下并保存
     LaunchedEffect(recording) {
         recordSeconds = 0
@@ -1367,7 +1373,7 @@ fun EditorScreen(
                 // 一排最多 5 个：再多就挤到一起了（想显示别的就去「底栏按钮」里取舍）
                 .take(EDITOR_BAR_MAX)
             // 查找面板和底部工具栏占同一处，查找时让工具栏退场
-            if (!hasSelection && !showFind) {
+            if (!hasSelection && !showFind && !recording) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -2761,7 +2767,9 @@ private class MatchHighlightTransformation(
  */
 private fun httpLinkRanges(text: String): List<IntRange> {
     if (!text.contains("http")) return emptyList()
-    return Regex("https?://[^ ，。；：！？、（）【】「」《》]+")
+    // 竖线要排掉：Markdown 表格的单元格里，URL 后面紧跟 `|`，
+    // 不排的话会把分隔符也吞进链接（导出 HTML 时那条表格就散了）
+    return Regex("https?://[^ ，。；：！？、（）【】「」《》|]+")
         .findAll(text)
         .map { it.range }
         .toList()
