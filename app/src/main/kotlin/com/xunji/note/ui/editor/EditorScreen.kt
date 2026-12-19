@@ -2171,13 +2171,15 @@ fun EditorScreen(
             Column {
                 Spacer(Modifier.height(4.dp))
                 ToggleOrderList(
-                    items = noteMenuFullOrder(settings).map { opId ->
+                    items = noteMenuManageOrder(settings).map { opId ->
                         ToggleOrderItem(opId, actionLabel(opId), actionIcon(opId))
                     },
                     hidden = settings.noteMenuHidden,
                     onToggle = toggleNoteMenuItem,
                     onMove = moveNoteMenuItem,
-                    hint = "按住上下拖动排序；放在编辑器底栏上的操作不会在这里重复出现",
+                    hint = "按住上下拖动排序；这里就是「笔记操作」面板里会出现的那几项。" +
+                        "收进「插入」「导出」的操作和摆在底栏上的按钮都不在此列 —— " +
+                        "想挪进面板，去「底栏按钮」里把它们关掉",
                 )
                 Spacer(Modifier.height(40.dp))
             }
@@ -2712,6 +2714,21 @@ internal fun noteMenuToggle(settings: AppSettings, id: String): AppSettings {
     // 顺手把完整顺序落进 order：以后新增操作也不会因为「没记过」而被丢掉
     return settings.copy(noteMenuOrder = noteMenuFullOrder(settings), noteMenuHidden = hidden)
 }
+
+/**
+ * 「笔记操作项」管理列表里显示哪些行。
+ *
+ * **只显示「笔记操作」面板里可能出现的那几项** ——
+ *   · 已经合进「插入」「导出」两个分组的操作（表格 / 图片 / 拍照 / 录音 / PDF / HTML / 复制笔记）
+ *     不在这里单独占行（它们在底栏那颗分组按钮的小菜单里，面板里也不会出现）；
+ *   · 正摆在底栏上的单独特配置（样式 / 置顶 / 标签…）同样不列（它们在底栏，不在面板）。
+ * 想把这些挪进面板，就去「底栏按钮」里把它们关掉（那边是全集）。
+ * 这样两边看到的东西一致，不会出现「开关开着、实际却不显示」的迷惑行。
+ */
+internal fun noteMenuManageOrder(settings: AppSettings): List<String> =
+    noteMenuFullOrder(settings)
+        .filterNot { it in editorBarItemsOnBar(settings) }
+        .filter { it != "history" || settings.revisionEnabled }
 
 /** 面板拖动排序（记得把登记表里还漏的补在末尾，别拖一次就丢项）。 */
 internal fun noteMenuMove(settings: AppSettings, id: String, delta: Int): AppSettings {
