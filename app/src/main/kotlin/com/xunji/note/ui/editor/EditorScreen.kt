@@ -121,6 +121,7 @@ import com.xunji.note.ui.components.SettingsCard
 import com.xunji.note.ui.components.EmptyHint
 import com.xunji.note.ui.components.XunjiHandwriteIcon
 import com.xunji.note.ui.components.SystemTextToolbarHidden
+import androidx.compose.foundation.text.selection.DisableSelection
 import com.xunji.note.ui.components.XunjiTopBarBandHost
 import com.xunji.note.ui.components.rememberBlurProgress
 import com.xunji.note.ui.components.ToggleOrderItem
@@ -644,6 +645,21 @@ fun EditorScreen(
     // 两个例外说清楚，别让开关看着像坏了：
     //   · 分组（插入 / 导出）是固定的，关不掉（里面的操作点开菜单就能用）；
     //   · 底栏一排最多 EDITOR_BAR_MAX 个，满了要先关掉一个。
+    // 打开任一浮层面板时，把正文的选区收起来。
+    // 为什么：选中文字后系统会在选区两端画「文字选择手柄」（顶平底尖的水滴，一左一右），
+    // 它是画在覆盖层上的 —— 面板弹起来时那对手柄会浮在面板上方（用户截图里那两个蓝水滴）。
+    // 面板里的操作都不吃选区，所以收起它没有副作用。
+    val anySheetOpen = showSheet || showBarSheet || showMenuSheet ||
+        showFolderSheet || showTagSheet || showStyleSheet
+    LaunchedEffect(anySheetOpen) {
+        if (anySheetOpen) {
+            val v = contentValueState.value
+            if (!v.selection.collapsed) {
+                contentValueState.value = v.copy(selection = TextRange(v.selection.max))
+            }
+        }
+    }
+
     val toggleEditorBarItem: (String) -> Unit = { id ->
         when {
             id in editorGroupIds -> showSnackbar("「${groupLabel(id)}」是固定分组，点开它就弹出里面的操作")
@@ -2054,6 +2070,9 @@ fun EditorScreen(
             title = "笔记操作",
             insideMargin = DpSize(0.dp, 0.dp),
         ) {
+            // 面板里的文字一律不可选中：长按不会选到字，也就不会冒出系统的
+            // 「文字选择手柄」（用户截图里那两个蓝水滴），也不会弹系统的浮条。
+            DisableSelection {
             Column {
                 SettingsCard {
                 // —— 面板内容按「笔记操作」的配置渲染（显示 / 隐藏 / 排序） ——
@@ -2218,6 +2237,7 @@ fun EditorScreen(
                         "想挪进面板，去「底栏按钮」里把它们关掉",
                 )
                 Spacer(Modifier.height(40.dp))
+            }
             }
         }
 
