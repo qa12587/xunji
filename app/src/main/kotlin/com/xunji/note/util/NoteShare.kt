@@ -226,6 +226,10 @@ hr { border:none; border-top:1px solid #ECECF0; margin:26px 0; }
 .note { color:#8A8A93; font-size:14px; }
 .todos { list-style:none; padding-left:0; }
 .todos li { padding:6px 0; border-bottom:1px solid #F2F2F5; }
+table { border-collapse:collapse; width:100%; margin:0 0 16px; font-size:.96em; }
+th, td { border:1px solid #E2E2E8; padding:8px 10px; text-align:left; vertical-align:top; }
+th { background:#F7F7FA; font-weight:600; }
+tbody tr:nth-child(even) { background:#FBFBFC; }
 @media (prefers-color-scheme: dark) {
   body { background:#121216; color:#E8E8EC; }
   main { background:#1E1E24; box-shadow:none; }
@@ -233,6 +237,9 @@ hr { border:none; border-top:1px solid #ECECF0; margin:26px 0; }
   pre, code { background:#26262E; }
   blockquote { border-color:#3A3A44; color:#A8A8B4; }
   .todos li { border-color:#26262E; }
+  th, td { border-color:#33333D; }
+  th { background:#26262E; }
+  tbody tr:nth-child(even) { background:#22222A; }
 }
 </style>
 </head>
@@ -337,8 +344,21 @@ hr { border:none; border-top:1px solid #ECECF0; margin:26px 0; }
             }
         }
 
-        lines.forEach { raw ->
+        // 用下标循环（不是 forEach）：表格要一次吃掉连续的好几行
+        var index = 0
+        while (index < lines.size) {
+            val raw = lines[index]
             val line = raw.trimEnd()
+            // —— Markdown 表格：连续的 `| ... |` 行合成一个真 <table> ——
+            if (line.trimStart().startsWith("|")) {
+                val start = index
+                while (index < lines.size && lines[index].trimEnd().trimStart().startsWith("|")) {
+                    index++
+                }
+                closeList(); closeQuote()
+                out.append(renderTable(lines.subList(start, index).map { it.trimEnd() }))
+                continue
+            }
             val hashCount = line.takeWhile { it == '#' }.length
             val digits = line.takeWhile { it.isDigit() }.length
             when {
@@ -381,8 +401,51 @@ hr { border:none; border-top:1px solid #ECECF0; margin:26px 0; }
                     out.append("<p>").append(inline(line)).append("</p>\n")
                 }
             }
+            index++
         }
         closeList(); closeQuote()
+        return out.toString()
+    }
+
+    /**
+     * 把一段 Markdown 表格行渲染成 `<table>`。
+     *
+     * 认的是最常见的写法：
+     * ```
+     * | 列1 | 列2 |
+     * | --- | --- |
+     * | a   | b   |
+     * ```
+     * 第二行是分隔行（只含 - : 空格与竖线）时算表头分隔，第一行就是表头；
+     * 没有分隔行的话整块当普通行处理（第一行也不加粗）。
+     * 单元格按用户写的顺序原样输出，不补齐列数（补了反而看不清哪格是空的）。
+     */
+    private fun renderTable(tableLines: List<String>): String {
+        if (tableLines.isEmpty()) return ""
+        val rows = tableLines.map { line ->
+            line.trim().trim('|').split('|').map { it.trim() }
+        }
+        val hasSeparator = rows.size >= 2 && rows[1].all { cell ->
+            cell.isNotEmpty() && cell.all { it == '-' || it == ':' }
+        }
+        val header = if (hasSeparator) rows.first() else null
+        val bodyRows = when {
+            hasSeparator -> rows.drop(2)
+            else -> rows
+        }
+        val out = StringBuilder("<table>\n")
+        if (header != null) {
+            out.append("<thead><tr>")
+            header.forEach { cell -> out.append("<th>").append(inline(cell)).append("</th>") }
+            out.append("</tr></thead>\n")
+        }
+        out.append("<tbody>\n")
+        bodyRows.forEach { row ->
+            out.append("<tr>")
+            row.forEach { cell -> out.append("<td>").append(inline(cell)).append("</td>") }
+            out.append("</tr>\n")
+        }
+        out.append("</tbody>\n</table>\n")
         return out.toString()
     }
 
@@ -394,7 +457,8 @@ hr { border:none; border-top:1px solid #ECECF0; margin:26px 0; }
      */
     private fun inline(text: String): String {
         var t = escapeHtml(text)
-        t = Regex("https?://[^\\s，。；：！？、（）【】「」《》]+").replace(t) { m ->
+        // 竖线要排掉：表格单元格里 URL 后面紧跟 `|`，不排会把分隔符吃进链接
+        t = Regex("https?://[^\\s，。；：！？、（）【】「」《》|]+").replace(t) { m ->
             val url = m.value
             "<a href=\"$url\">$url</a>"
         }

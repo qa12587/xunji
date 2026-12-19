@@ -32,6 +32,10 @@ sealed interface Route : NavKey {
     @Serializable
     data object ListSettings : Route
 
+    /** 时间轴：按天把笔记排成一条线。 */
+    @Serializable
+    data object Timeline : Route
+
     /** 笔记与提醒：列表显示、编辑手感、通知（从「外观与主题」里分出来的）。 */
     @Serializable
     data object NotePrefs : Route

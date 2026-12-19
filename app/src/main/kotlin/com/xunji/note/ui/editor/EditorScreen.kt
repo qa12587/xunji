@@ -157,6 +157,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Menu
 import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.icon.symbol.Mic
+import top.yukonga.miuix.kmp.icon.symbol.ListView
 import top.yukonga.miuix.kmp.icon.symbol.Notes
 import top.yukonga.miuix.kmp.icon.symbol.Tasks
 import top.yukonga.miuix.kmp.icon.symbol.Ok
@@ -1743,6 +1744,30 @@ fun EditorScreen(
                     },
                 )
                 BasicComponent(
+                    title = "插入表格",
+                    startAction = {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.ListView.toImageVector(),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = {
+                        showSheet = false
+                        // 在光标（选区末尾）处插入 3×3 的 Markdown 表格模板，光标落到第一格
+                        val at = contentValue.selection.max.coerceIn(0, content.length)
+                        val needNl = at > 0 && content.getOrNull(at - 1) != '\n'
+                        val prefix = if (needNl) "\n" else ""
+                        val table = "| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n|  |  |  |\n"
+                        val next = content.substring(0, at) + prefix + table + content.substring(at)
+                        contentValue = TextFieldValue(
+                            next,
+                            TextRange(at + prefix.length + 2),   // 落在第一格开头
+                        )
+                        showSnackbar("已插入表格（导出 HTML 会渲染成真表格）")
+                    },
+                )
+                BasicComponent(
                     title = "手绘涂鸦",
                     startAction = {
                         Icon(
@@ -3155,6 +3180,19 @@ internal fun applyMarkdownStyles(
         val lineEnd = if (nl < 0) text.length else nl
         if (lineEnd > lineStart) {
             val line = text.substring(lineStart, lineEnd)
+            // 表格行：整行以 `|` 开头（Markdown 表格语法）→ 等宽字体 + 淡底，
+            // 让它在正文里"看起来像一块表"，但不动布局（见下方说明）
+            if (line.trimStart().startsWith("|")) {
+                val trimOffset = line.indexOf('|')
+                builder.addStyle(
+                    SpanStyle(
+                        fontFamily = FontFamily.Monospace,
+                        background = markerColor.copy(alpha = 0.08f),
+                    ),
+                    lineStart + trimOffset,
+                    lineEnd,
+                )
+            }
             // 标题：`# ` 到 `###### `
             val hashes = line.takeWhile { it == '#' }.length
             if (hashes in 1..6 && line.length > hashes && line[hashes] == ' ') {

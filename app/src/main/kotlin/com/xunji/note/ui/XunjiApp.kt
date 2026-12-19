@@ -69,6 +69,7 @@ import com.xunji.note.ui.settings.ListSettingsScreen
 import com.xunji.note.ui.settings.LogsScreen
 import com.xunji.note.ui.settings.MiscScreen
 import com.xunji.note.ui.settings.NotePrefsScreen
+import com.xunji.note.ui.timeline.TimelineScreen
 import com.xunji.note.ui.settings.PrivateLockScreen
 import com.xunji.note.ui.settings.SettingsScreen
 import com.xunji.note.ui.settings.StatsScreen
@@ -441,6 +442,7 @@ pagerState.scrollToPage(idx)
                             entry<Route.CloudBackup> { ScreenBackground { CloudBackupScreen(nav, showSnackbar) } }
                             entry<Route.Appearance> { ScreenBackground { AppearanceScreen(nav, showSnackbar) } }
                         entry<Route.NotePrefs> { ScreenBackground { NotePrefsScreen(nav, showSnackbar) } }
+                        entry<Route.Timeline> { ScreenBackground { TimelineScreen(nav) } }
                             entry<Route.ListSettings> { ScreenBackground { ListSettingsScreen(nav) } }
                         entry<Route.Misc> { ScreenBackground { MiscScreen(nav, showSnackbar) } }
                         entry<Route.Stats> { ScreenBackground { StatsScreen(nav) } }
@@ -540,6 +542,7 @@ private fun pageLabel(route: Route): String = when (route) {
     is Route.Search -> "搜索"
     is Route.Appearance -> "外观"
     is Route.NotePrefs -> "笔记与提醒"
+    is Route.Timeline -> "时间轴"
     is Route.CloudBackup -> "云备份"
     is Route.Tags -> "标签"
     is Route.TagsManage -> "标签管理"

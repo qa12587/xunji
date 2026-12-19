@@ -293,6 +293,7 @@ fun NotesScreen(
                                     settings = settings,
                                     onUpdate = { transform -> repo.updateSettings(transform) },
                                     onOpenSettings = { nav.push(Route.Settings) },
+                                    onOpenTimeline = { nav.push(Route.Timeline) },
                                 )
                             }
                         }

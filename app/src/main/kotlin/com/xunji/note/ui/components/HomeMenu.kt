@@ -40,6 +40,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.icon.symbol.GridView
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.icon.symbol.WorldClock
 import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -65,6 +66,7 @@ fun HomeMenu(
     settings: AppSettings,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenTimeline: () -> Unit,
 ) {
     if (!expanded) return
 
@@ -157,6 +159,15 @@ fun HomeMenu(
                     )
                 }
             }
+            MenuRow(
+                icon = MiuixIcons.Symbol.WorldClock.toImageVector(),
+                title = "时间轴",
+                arrow = MenuArrow.Forward,
+                onClick = {
+                    onDismiss()
+                    onOpenTimeline()
+                },
+            )
             MenuRow(
                 icon = MiuixIcons.Symbol.Settings.toImageVector(),
                 title = "设置",
