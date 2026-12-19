@@ -395,6 +395,14 @@ fun createNote(kind: NoteKind = NoteKind.Text, title: String = "", content: Stri
         mutate { list ->
             list.filterNot { n -> n.isDeleted && (n.deletedAt ?: 0L) in 1..deadline }
         }
+        // ⚠️ 必须跟「清空回收站」一样顺手清掉附件与版本历史。
+        //    以前这条自动清理只做了 mutate{ filterNot } —— 被自动清掉的笔记，
+        //    它的图片/录音（私有目录里的真实文件）和版本历史会**永久留在磁盘上**，
+        //    越积越多且再也点不到。2026-12-19 五轮审查发现并补上。
+        expired.forEach { note ->
+            dropOrphanAttachments(note.images, note.audios)
+            dropRevisionsOf(note.id)
+        }
         AppLog.add("笔记", "回收站自动清理 ${expired.size} 条（保留 $keepDays 天）")
         return expired.size
     }

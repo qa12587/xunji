@@ -1228,10 +1228,17 @@ fun EditorScreen(
                 val statusBarPx = padding.calculateTopPadding().value * LocalDensity.current.density
                 Row(
                     modifier = Modifier
-                        .align(Alignment.TopStart)
+                        // ⚠️ 浮层的落点只在这里决定，**align 必须跟着分支走**：
+                        //    Box 的子项只认一个 alignment（parentData），把 align(TopStart) 写在外面、
+                        //    贴底档又在里面写 align(BottomCenter)，**外层那个会赢** →
+                        //    贴底档的浮层被钉在屏幕最顶上（2026-12-19 实测：面板正好落在 y=0..194px，
+                        //    高 195px = 60dp、左右各 6dp，就是这一条）。别再拆成「外面一个 + 里面一个」。
                         .then(
                             if (followSelection && selTopInField != null && pageHeightPx > 0f) {
-                                Modifier.offset {
+                                // 跟随选区：贴顶当基准，再按选区位置偏移
+                                Modifier
+                                    .align(Alignment.TopStart)
+                                    .offset {
                                     // 选区在**页内**的上下边：窗口坐标相减
                                     val topY = fieldTopInWindow + selTopInField - pageTopInWindow
                                     val bottomY = fieldTopInWindow + (selBottomInField ?: selTopInField) -
