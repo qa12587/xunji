@@ -147,7 +147,10 @@ data class AppSettings(
     val progressiveBlur: Boolean = true,
     // 底栏标签：顺序与逐个隐藏（id: notes / todos / starred / settings）
     val navBarOrder: List<String> = listOf("notes", "todos", "starred", "settings"),
-    val navBarHidden: List<String> = emptyList(),
+    // 默认隐藏「标签」那一栏（2026-12-20 用户要求）：
+    // 底栏只留 笔记 / 待办 / 收藏 / 我的 四栏；想看标签页，去
+    // 「设置 → 外观与主题 → 底栏标签」把它打开（页面本身还在，只是不占底栏）。
+    val navBarHidden: List<String> = listOf("tags"),
     // 多选操作栏：顺序与逐个隐藏（id: delete / private / pin / move）
     val multiSelectOrder: List<String> = listOf("delete", "private", "pin", "move", "tag"),
     val multiSelectHidden: List<String> = emptyList(),

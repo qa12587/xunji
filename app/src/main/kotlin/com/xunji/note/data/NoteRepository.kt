@@ -54,9 +54,17 @@ class NoteRepository(context: Context) {
             // 老存档里带的是旧默认值 true，这里一次性关掉（想开在「设置 → 笔记与提醒」里打开）。
             next = next.copy(revisionEnabled = false, settingsSchema = 1)
         }
+        if (next.settingsSchema < 2) {
+            // v2（2026-12-20）：底栏「标签」默认隐藏。老存档里 navBarHidden 是空列表，
+            // 只改代码默认值对它无效，这里一次性加进去（幂等：已经在里面就不重复加）。
+            next = next.copy(
+                navBarHidden = (next.navBarHidden + "tags").distinct(),
+                settingsSchema = 2,
+            )
+        }
         if (next != loaded) {
             runCatching { store.saveSettings(next) }
-            AppLog.info("设置", "设置已迁移到 v${next.settingsSchema}（版本历史默认关闭）")
+            AppLog.info("设置", "设置已迁移到 v${next.settingsSchema}（版本历史默认关闭、底栏标签默认隐藏）")
         }
         return next
     }
