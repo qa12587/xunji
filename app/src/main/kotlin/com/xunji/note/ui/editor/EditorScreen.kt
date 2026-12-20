@@ -3400,41 +3400,57 @@ private fun DrawScope.drawTableGrid(
 
     blocks.forEach { block ->
         if (block.isEmpty()) return@forEach
-        val pipes = block.flatMap { it.pipes }
-        if (pipes.isEmpty()) return@forEach
-        val left = xOf(pipes.min())
-        val right = xOf(pipes.max())
-        if (right <= left) return@forEach
+        val cols = block.maxOfOrNull { it.pipes.size } ?: 0
+        if (cols < 2) return@forEach
 
-        // ① 表头灰底：第一行 +（紧跟其后的话）那条分隔行，连成一块
-        val headRows = if (block.size > 1 && block[1].isDivider) 2 else 1
-        for (i in 0 until headRows.coerceAtMost(block.size)) {
-            val span = block[i]
-            val top = yTop(span)
-            drawRect(
-                color = headerFill,
-                topLeft = Offset(left, top),
-                size = Size(right - left, (yBottom(span) - top).coerceAtLeast(0f)),
-            )
-        }
-
-        // ② 竖线：**逐行**用该行自己的 `|` 位置画（各行列宽可能不同）
+        // ⚠️ 关键：**所有行共用同一套列边界**。
+        // 每列取「各行里最靠右」的那条 `|` 位置 —— 取 max 既能让竖线一张到底都对齐，
+        // 又保证线一定落在每行文字的**右侧**（不会从字里穿过去）。
+        //
+        // 为什么不能逐行各画各的（上一版的 bug，用户截图里那一团错位的线）：
+        // 各行的文字长短不同（表头「列1 列2 列3」比数据「1 2 3」长、空行最短），
+        // 竖线位置逐行不同 ⇒ 竖线接不上；而横线是按整块宽度画的 ⇒ 出现悬空的横线。
+        val bounds = FloatArray(cols) { Float.NEGATIVE_INFINITY }
         block.forEach { span ->
-            val top = yTop(span)
-            val bottom = yBottom(span)
-            span.pipes.forEach { p ->
+            span.pipes.forEachIndexed { i, p ->
                 val x = xOf(p)
+                if (x > bounds[i]) bounds[i] = x
+            }
+        }
+        val left = bounds[0]
+        val right = bounds[cols - 1]
+        if (!left.isFinite() || !right.isFinite() || right <= left) return@forEach
+
+        val top = yTop(block.first())
+        val bottom = yBottom(block.last())
+
+        // ① 表头灰底：第一行 +（紧跟其后的话）那条分隔行，连成**一整块**。
+        //    分隔行在屏幕上是空白（标记都换成空格了），把它算进表头，观感才像「表头区」。
+        val headLast = if (block.size > 1 && block[1].isDivider) 1 else 0
+        val headBottom = yBottom(block[headLast.coerceAtMost(block.size - 1)])
+        drawRect(
+            color = headerFill,
+            topLeft = Offset(left, top),
+            size = Size(right - left, (headBottom - top).coerceAtLeast(0f)),
+        )
+
+        // ② 竖线：整块**通高**（从上到下一条到底），位置用共用的列边界
+        for (i in 0 until cols) {
+            val x = bounds[i]
+            if (x.isFinite()) {
                 drawLine(lineColor, Offset(x, top), Offset(x, bottom), strokeWidth = strokePx)
             }
         }
 
-        // ③ 横线：每行的上边 + 最后补一条底边
+        // ③ 横线：每行行顶 + 一条底线，横跨整表宽度。
+        //    分隔行那一行的「行顶线」不画 —— 它在表头灰底内部，
+        //    画出来会在灰底中间划一道，把整块表头切成两半。
         block.forEach { span ->
+            if (span.isDivider && span !== block.first()) return@forEach
             val y = yTop(span)
             drawLine(lineColor, Offset(left, y), Offset(right, y), strokeWidth = strokePx)
         }
-        val bottomY = yBottom(block.last())
-        drawLine(lineColor, Offset(left, bottomY), Offset(right, bottomY), strokeWidth = strokePx)
+        drawLine(lineColor, Offset(left, bottom), Offset(right, bottom), strokeWidth = strokePx)
     }
 }
 
