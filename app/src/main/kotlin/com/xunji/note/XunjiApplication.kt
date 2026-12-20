@@ -10,6 +10,10 @@ import com.xunji.note.util.ReminderScheduler
 class XunjiApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // ⚠️ 第一件事：把**上一次**进程留下的现场读走。
+        // 必须写在任何 stage 之前 —— stage 一被覆盖，就再也查不出上一轮死在哪一步了
+        // （2026-12-20 就是这么发现「后台进程不算崩」那条判据一直没生效的，见 StartupGuard 类注释）
+        val prev = StartupGuard.readPrevious(this)
         StartupGuard.stage(this, "Application.onCreate 开始")
         AppGraph.init(this)
         AppLog.install(this)
@@ -20,8 +24,12 @@ class XunjiApplication : Application() {
         // 1) 先读「上次是否走完首帧」，再立刻把标记写下去（同步落盘）。
         //    必须写在任何可能崩溃的代码之前：原生层 abort 时，异步写盘根本来不及落。
         // 「打不开」（首帧都没到）或「探测把进程整死」——两种都算一次启动异常
-        val lastCrashed = StartupGuard.lastBootCrashed(this) ||
-            StartupGuard.lastProbeCrashed(this)
+        val lastCrashed = StartupGuard.previousRunWasCrash(prev) || prev.probing
+        // 提醒 / 备份 / 小组件拉起的后台进程，干完活被系统回收 —— 这是本机最常见的
+        // 「疑似启动失败」来源，但**不是崩溃**：留一行日志就走，不计数、也不写报告。
+        if (StartupGuard.previousRunWasBackground(prev)) {
+            AppLog.debug("材质", "上次是后台进程启动（走到 ${prev.stage}）后回收，不算启动异常")
+        }
         if (lastCrashed) {
             // 上次「打不开」或「探测时被整死」：计入连续失败（不是「立即降级」，见下面第 2 步）
             StartupGuard.bumpFailureStreak(this)
@@ -37,22 +45,33 @@ class XunjiApplication : Application() {
         // 用户还得手动去外观页重新选一次材质。而真正的原生 abort 几乎必然**连着**发生，
         // 所以改成「连两次才降级」既能挡住误判，又抓得住真崩溃。
         if (lastCrashed) {
-            val reason = if (StartupGuard.lastProbeCrashed(this)) {
+            // 「上次走到」一律取 [prev] 这份快照。别在这儿现读 —— 那读到的是本轮自己的值。
+            val where = if (prev.uiStarted) {
+                "界面已创建但没走到首帧"
+            } else {
+                "界面都没创建、死在 Application.onCreate 里"
+            }
+            val reason = if (prev.probing) {
                 "上次在着色器探测时被整死"
             } else {
-                "上次启动没走完首帧（上次走到：${StartupGuard.lastStage(this)}）"
+                "上次启动没走完首帧（$where；上次走到：${prev.stage}）"
             }
             // 报告照旧记原因，但**首帧之后**才落盘（见 StartupGuard.pendingCrashReport）
             StartupGuard.pendingCrashReport(
                 this,
                 reason + "｜已连续 $crashStreak 次" +
                     (if (crashStreak >= 2) "，进入安全模式" else "，未达两次，材质保持"),
+                prev.stage,
             )
+        } else {
+            // 本轮没异常：顺手清掉上一轮没来得及落盘的待写报告，
+            // 免得下次首帧把一份过期原因写进 Download（报告里的「上次走到」也就不会串台）。
+            StartupGuard.clearPendingCrashReport(this)
         }
         if (crashStreak >= 2) {
             val reason = when {
-                lastCrashed && StartupGuard.crashStreak(this) >= 2 ->
-                    "连续 $crashStreak 次启动异常（上次走到：${StartupGuard.lastStage(this)}）"
+                lastCrashed && crashStreak >= 2 ->
+                    "连续 $crashStreak 次启动异常（上次走到：${prev.stage}）"
                 else -> "连续崩溃 $crashStreak 次"
             }
             StartupGuard.stage(this, "准备进入安全模式")
@@ -66,6 +85,10 @@ class XunjiApplication : Application() {
         ReminderScheduler.ensureChannel(this)
         rescheduleAllReminders()
         StartupGuard.stage(this, "Application.onCreate 完成")
+        // 给日志留一个明确锚点：「启动 v1.0」之后看不到这一行 = 上次是**死在 Application 里**；
+        // 看得到却没有「界面创建」= 后台进程（提醒 / 备份 / 小组件）跑完被回收。
+        // 以后排查启动问题，就靠这两行的有无 + 报告里的「上次走到」。
+        AppLog.debug("应用", "应用就绪（Application.onCreate 完成）")
     }
 
     /** 重开 App 时把未来还没到点的提醒重新交给系统闹钟。 */

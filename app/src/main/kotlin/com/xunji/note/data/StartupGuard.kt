@@ -18,12 +18,25 @@ import android.os.Looper
  *
  * ⚠️ 2026-12-19 修：判据必须区分「这次进程起来到底有没有界面」。
  * `markBooting` 是在 Application.onCreate 里写的，而**广播启动的进程**
- * （提醒闹钟 ReminderReceiver、定时备份 AutoBackupReceiver）也走一遍 Application，
+ * （提醒闹钟 ReminderReceiver、定时备份 AutoBackupReceiver、桌面小组件
+ * XunjiWidgetProvider / XunjiNoteWidgetProvider）也走一遍 Application，
  * 但它们**永远不会开界面、更不会有首帧**；这类进程用完就被系统回收，标记就留下来了 ——
  * 下次用户正常打开 App，却被判成「上次启动没走完首帧」，整套材质（玻璃 / 模糊）被无故关掉。
  * 所以这里多记一个「本进程有没有拉起过 Activity」，并且在读标记时结合
- * 「上次走到（[lastStage]）」判断：只有「真的拉起过界面」或「死在 Application 里」
+ * 「上次走到（stage）」判断：只有「真的拉起过界面」或「死在 Application 里」
  * 才算崩溃，纯后台进程的启动不再污染判据。
+ *
+ * ⚠️⚠️ 2026-12-20 修（**这一段最容易再踩，改这里的代码前先读完**）：
+ * 读「上一次现场」必须发生在**写任何 [stage] 之前**。
+ * 原来 `XunjiApplication.onCreate` 第一件事就是 `stage("Application.onCreate 开始")`，
+ * 而 [previousRunWasCrash] 要看的 `stage != STAGE_APP_READY` 恰恰是「上一次留下的 stage」——
+ * 结果读到的永远是自己刚刚写下去的那个值，判据恒为 true，
+ * 于是上面那条「后台进程不算崩」**从加上那天起就没生效过**：
+ * 小组件 / 提醒 / 备份拉起的进程被回收后留下标记，下次开 App 就记成一次「启动失败」，
+ * 连着两次还会把材质误降级（2026-12-20 的 4 份报告全是这么来的）。
+ * 现在统一由 [readPrevious] 一次性把现场读成 [Previous]，后续只用这份快照；
+ * 报告里那句「上次走到」也从快照里带出去（[pendingCrashReport] 的 `previousStage`），
+ * 不再现场重读 —— 那读到的还是本轮自己的值，等于没写。
  *
  * 解除方式：在外观页手动选一次「应用材质效果」（走 [com.xunji.note.ui.material.GlassSafety.leaveSafeMode]）。
  */
@@ -37,6 +50,8 @@ object StartupGuard {
     private const val KEY_UI_STARTED = "ui_started"
     /** 待写的「启动失败报告」原因（首帧之后再落盘，见 [pendingCrashReport]）。 */
     private const val KEY_PENDING_REPORT = "pending_report"
+    /** 待写报告里那份「上一次走到哪一步」（**上一次的**，不是本轮的）。 */
+    private const val KEY_PENDING_STAGE = "pending_stage"
     /**
      * 「正在做着色器探测」标记（首帧之后置上、探测完摘掉）。
      *
@@ -53,43 +68,59 @@ object StartupGuard {
     /** Application.onCreate 完整跑完时记下的那一步，用来区分「死在 Application 里」和「正常起完的后台进程」。 */
     const val STAGE_APP_READY = "Application.onCreate 完成"
 
+    /**
+     * 上一次进程留下的现场快照。
+     *
+     * ⚠️ **必须在写任何 [stage] 之前用 [readPrevious] 读出来**：
+     * stage 一旦被本轮覆盖，就再也查不出上一轮死在哪一步了。
+     */
+    data class Previous(
+        /** 上次的「正在启动」标记有没有留下来（= 上次没走到该走到的那一步）。 */
+        val booting: Boolean,
+        /** 上次那个进程有没有拉起过界面。 */
+        val uiStarted: Boolean,
+        /** 上次最后走到哪一步。 */
+        val stage: String,
+        /** 上次是不是死在着色器探测里。 */
+        val probing: Boolean,
+    )
+
+    /** 待落盘的启动失败报告（原因 + 真实的上次 stage）。 */
+    data class PendingReport(val reason: String, val previousStage: String)
+
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** 上次的着色器探测有没有把进程整死（标记还在 = 探测没走完）。 */
-    fun lastProbeCrashed(context: Context): Boolean =
-        runCatching { prefs(context).getBoolean(KEY_PROBING, false) }.getOrDefault(false)
-
-    /** 首帧出来、准备探测：置上「探测中」标记（同步落盘）。 */
-    fun markProbing(context: Context) {
-        runCatching { prefs(context).edit().putBoolean(KEY_PROBING, true).commit() }
-    }
-
-    /** 上次启动是不是「真的崩了」（详见类注释里的判据）。 */
-    fun lastBootCrashed(context: Context): Boolean = runCatching {
+    /** 读上一次进程留下的现场。⚠️ **务必在 [stage] 之前调用**（原因见类注释）。 */
+    fun readPrevious(context: Context): Previous = runCatching {
         val p = prefs(context)
-        if (!p.getBoolean(KEY_BOOTING, false)) return false
-        val uiStarted = p.getBoolean(KEY_UI_STARTED, false)
-        val stage = p.getString(KEY_STAGE, "无") ?: "无"
+        Previous(
+            booting = p.getBoolean(KEY_BOOTING, false),
+            uiStarted = p.getBoolean(KEY_UI_STARTED, false),
+            stage = p.getString(KEY_STAGE, "无") ?: "无",
+            probing = p.getBoolean(KEY_PROBING, false),
+        )
+    }.getOrDefault(Previous(false, false, "无", false))
+
+    /** 上次是不是「真的崩了」（判据见类注释）。 */
+    fun previousRunWasCrash(prev: Previous): Boolean {
+        if (!prev.booting) return false
         // 拉起过界面却没走到首帧 → 真崩；
-        // 没拉过界面，但流程还没走完 Application → 也是死在了启动路上，算崩；
-        // 没拉过界面、Application 已经完整跑完 → 广播（提醒 / 备份）起来的后台进程用完被回收，不算崩。
-        uiStarted || stage != STAGE_APP_READY
-    }.getOrDefault(false)
+        // 没拉过界面、但流程还没走完 Application → 也是死在了启动路上，算崩；
+        // 没拉过界面、Application 已经完整跑完 → 广播（提醒 / 备份 / 小组件）起来的
+        // 后台进程用完被回收，不算崩。
+        return prev.uiStarted || prev.stage != STAGE_APP_READY
+    }
 
     /**
-     * 记下当前走到哪一步（同步落盘）。
+     * 上次那次「没走完」是不是纯后台进程留下的（提醒 / 备份 / 小组件起完活儿被系统回收）。
      *
-     * 原生崩溃不会留任何 Java 痕迹，只能靠这个「最后一步」反推死在哪 ——
-     * 下次启动读出来写进报告与日志。
+     * 这类是**无害**记录：只该留一行日志，不该计数、更不该写「启动失败报告」。
+     * 为什么要单独判断一次而不是直接靠 [previousRunWasCrash] 返回 false：
+     * 日志里要能一眼看出「哦，是后台进程」，不然下次还得从头推一遍。
      */
-    fun stage(context: Context, name: String) {
-        runCatching { prefs(context).edit().putString(KEY_STAGE, name).commit() }
-    }
-
-    /** 上次启动走到的最后一步。 */
-    fun lastStage(context: Context): String =
-        runCatching { prefs(context).getString(KEY_STAGE, "无") ?: "无" }.getOrDefault("无")
+    fun previousRunWasBackground(prev: Previous): Boolean =
+        prev.booting && !prev.uiStarted && prev.stage == STAGE_APP_READY
 
     /** 连续崩溃次数（Java 层）。 */
     fun crashStreak(context: Context): Int =
@@ -142,6 +173,21 @@ object StartupGuard {
         }
     }
 
+    /** 已进入探测：置上「探测中」标记（同步落盘）。 */
+    fun markProbing(context: Context) {
+        runCatching { prefs(context).edit().putBoolean(KEY_PROBING, true).commit() }
+    }
+
+    /**
+     * 记下当前走到哪一步（同步落盘）。
+     *
+     * 原生崩溃不会留任何 Java 痕迹，只能靠这个「最后一步」反推死在哪 ——
+     * 下次启动读出来写进报告与日志。
+     */
+    fun stage(context: Context, name: String) {
+        runCatching { prefs(context).edit().putString(KEY_STAGE, name).commit() }
+    }
+
     /**
      * 记下「这次启动异常、需要在首帧后写一份报告」。
      *
@@ -152,18 +198,36 @@ object StartupGuard {
      * 崩溃报告里只留下「上次走到：启动标记已写」—— 正好覆盖这一段。
      * 所以这里只把「原因」存进 prefs（一次同步小写入），
      * 真正的文件写到首帧之后再做（[AppLog.writePendingStartupFailure]）。
+     *
+     * [previousStage] 必须传**上一次**留下的 stage（来自 [Previous]）：
+     * 这里若现场重读，读到的是本轮自己的值，报告里那句「上次走到」就永远对不上。
      */
-    fun pendingCrashReport(context: Context, reason: String) {
+    fun pendingCrashReport(context: Context, reason: String, previousStage: String) {
         runCatching {
-            prefs(context).edit().putString(KEY_PENDING_REPORT, reason).commit()
+            prefs(context).edit()
+                .putString(KEY_PENDING_REPORT, reason)
+                .putString(KEY_PENDING_STAGE, previousStage)
+                .commit()
         }
     }
 
-    /** 取出待写报告的原因（同时清掉，保证只写一次）。 */
-    fun takePendingCrashReport(context: Context): String? = runCatching {
-        val reason = prefs(context).getString(KEY_PENDING_REPORT, null)
-        if (reason != null) prefs(context).edit().remove(KEY_PENDING_REPORT).commit()
-        reason
+    /** 本轮没有异常：清掉上一轮可能没来得及落盘的待写报告，免得下次首帧写出一份过期原因。 */
+    fun clearPendingCrashReport(context: Context) {
+        runCatching {
+            prefs(context).edit()
+                .remove(KEY_PENDING_REPORT)
+                .remove(KEY_PENDING_STAGE)
+                .commit()
+        }
+    }
+
+    /** 取出待写报告（同时清掉，保证只写一次）。 */
+    fun takePendingCrashReport(context: Context): PendingReport? = runCatching {
+        val p = prefs(context)
+        val reason = p.getString(KEY_PENDING_REPORT, null) ?: return@runCatching null
+        val stage = p.getString(KEY_PENDING_STAGE, "无") ?: "无"
+        p.edit().remove(KEY_PENDING_REPORT).remove(KEY_PENDING_STAGE).commit()
+        PendingReport(reason, stage)
     }.getOrNull()
 
     /**

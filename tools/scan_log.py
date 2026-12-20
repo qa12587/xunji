@@ -127,16 +127,28 @@ def main():
     if not report_info:
         w("  · 无")
     real_crash = False
+    bg_count = 0
     for name, info, has_java, stack_ts in report_info:
-        kind = "真崩溃（报告里带 Java 栈）" if has_java else "疑似误判（无 Java 栈，只是启动标记没清）"
+        verdict = info.get("判定", "")
         if has_java:
+            kind = "真崩溃（报告里带 Java 栈）"
             real_crash = True
+        elif "后台进程" in verdict:
+            kind = "无害：后台进程（提醒 / 备份 / 小组件）起完活儿被系统回收"
+            bg_count += 1
+        elif "界面已创建但没走到首帧" in verdict:
+            kind = "启动异常：界面已创建却没画到首帧"
+        elif "界面都没创建" in verdict:
+            kind = "启动异常：界面还没创建就没了（死在 Application 里）"
+        else:
+            kind = "疑似误判（无 Java 栈，只是启动标记没清；旧包的报告没有「界面是否创建」这条线索）"
         tail = ""
         if has_java and stack_ts:
             tail = "   ← 栈实际发生在 %s（报告是下次启动才补写的）" % stack_ts
         w("  · %s   %s%s" % (info.get("时间", "?"), kind, tail))
-        if info.get("判定"):
-            w("      判定：%s" % info["判定"])
+        if verdict or info.get("上次走到"):
+            w("      判定：%s ｜ 上次走到：%s"
+              % (verdict or "?", info.get("上次走到", "?")))
     w("")
 
     # —— 二、严重 / 警告 ——
@@ -185,6 +197,24 @@ def main():
     draft = cnt("丢弃未编辑的空笔记")
     if draft:
         w("  · 草稿机制丢弃空笔记：%d 次" % draft)
+
+    # 启动链路：四根锚点各出现几次 —— 差在哪一段，就是死在哪一段（2026-12-20 加的锚点）
+    boot = sum(1 for e in events if e[4].startswith("启动 v"))
+    ready = cnt("应用就绪（Application.onCreate 完成）")
+    ui = cnt("界面创建（MainActivity.onCreate）")
+    compose = cnt("开始组合主界面")
+    if boot:
+        w("  · 启动链路：启动 %d 次 ｜ 应用就绪 %d ｜ 界面创建 %d ｜ 组合主界面 %d 次"
+          % (boot, ready, ui, compose))
+        if ready or ui:
+            if boot > ready:
+                w("      ⚠️ %d 次没跑到「应用就绪」= 死在 Application.onCreate 里（真异常，去看日志尾部）"
+                  % (boot - ready))
+            if ready > ui:
+                w("      · %d 次跑到「应用就绪」却没有「界面创建」= 广播拉起的后台进程"
+                  "（提醒 / 备份 / 小组件），无害" % (ready - ui))
+        else:
+            w("      （这批日志来自加锚点之前的版本，看不出死在哪一段；新包会带「应用就绪 / 界面创建」）")
 
     # 帧率：0~5fps 是「界面完全静止（无重绘）或不在前台」时也会记的 —— 不能当卡
     fps = []
@@ -238,8 +268,15 @@ def main():
             w("      %s 的报告，栈发生在 %s" % (info.get("时间", "?"), st or "?"))
         w("      只有「栈时间也落在新包使用期内」才需要按 mapping.txt 还原。")
     if report_info:
-        w("  · 另 %d 份无 Java 栈 = 「装包 / 被系统杀」误判类（判据已改成连续两次才进安全模式）。"
-          % sum(1 for (_, _, h, _) in report_info if not h))
+        no_java = sum(1 for (_, _, h, _) in report_info if not h)
+        if no_java and bg_count == no_java:
+            w("  · 另 %d 份无 Java 栈 = 后台进程（提醒 / 备份 / 小组件）被系统回收留下的痕迹，"
+              "不是崩溃（后台进程已不再计入连续失败，判据仍保留「连两次才降级」）。" % no_java)
+        elif no_java:
+            w("  · 另 %d 份无 Java 栈：其中 %d 份是后台进程被回收（无害）；"
+              % (no_java, bg_count))
+            w("    其余按「判定」里那句「界面是否创建」分流 —— "
+              "「界面都没创建」多为装包 / 被系统杀，「界面已创建但没走到首帧」才真需要查。")
     else:
         w("  · 未发现崩溃记录。")
     if err_by:

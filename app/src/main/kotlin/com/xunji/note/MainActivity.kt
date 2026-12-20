@@ -133,6 +133,10 @@ class MainActivity : FragmentActivity() {
         // 「真崩了」和「广播（提醒 / 备份）拉起来的后台进程」，免得把后者误判成崩溃。
         StartupGuard.noteActivityStart(this)
         StartupGuard.stage(this, "MainActivity.onCreate")
+        // 启动日志的第二根锚点（第一根是 Application 的「应用就绪」）：
+        // 「启动 v1.0」→「应用就绪」→「界面创建」→「开始组合主界面」，
+        // 缺哪一根，上次就死在哪一段。排查启动问题不用再猜。
+        AppLog.debug("应用", "界面创建（MainActivity.onCreate）")
         // 只在「真的是因为外面递进来而启动」时处理一次：
         // savedInstanceState != null 说明这次是**重建**（进程被杀后由系统按原 Intent 恢复、
         // 或配置变化等），手上那个 Intent 还是当初分享进来的那一份 ——

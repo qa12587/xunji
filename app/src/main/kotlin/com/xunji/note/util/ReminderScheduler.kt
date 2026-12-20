@@ -85,6 +85,9 @@ class ReminderReceiver : BroadcastReceiver() {
         val title = intent.getStringExtra("title").orEmpty()
         val content = intent.getStringExtra("content").orEmpty()
 
+        // 排查启动问题用：闹钟也是「广播拉起进程」的一种，会留下一条「启动 v1.0」但不含界面。
+        AppLog.debug("提醒", "闹钟到点「${title.ifBlank { "未命名" }}」")
+
         ReminderScheduler.ensureChannel(context)
         val open = Intent(context, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

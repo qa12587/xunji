@@ -403,11 +403,18 @@ object AppLog {
      * 所以那次 MediaStore 写入不会再卡在 Application.onCreate 的关键路径上。
      */
     fun writePendingStartupFailure(context: Context) {
-        val reason = StartupGuard.takePendingCrashReport(context) ?: return
-        noteStartupFailure(context, reason)
+        val pending = StartupGuard.takePendingCrashReport(context) ?: return
+        noteStartupFailure(context, pending.reason, pending.previousStage)
     }
 
-    fun noteStartupFailure(context: Context, detail: String) {
+    /**
+     * [previousStage] 必须是**上一次**进程留下的那一步（由 [StartupGuard.Previous] 快照带出来）。
+     *
+     * ⚠️ 别在这里现读 `StartupGuard.lastStage()` —— 那读到的是**本轮**自己的 stage。
+     * 历史上就是这么串台的：报告里写着「上次走到: MainActivity.onCreate」，
+     * 可那次根本没创建过界面（2026-12-20 才发现，同时抓到「后台进程判据被顺序 bug 废掉」）。
+     */
+    fun noteStartupFailure(context: Context, detail: String, previousStage: String = "无") {
         runCatching {
             val text = buildString {
                 appendLine("=== 寻记 启动失败记录 ===")
@@ -417,11 +424,16 @@ object AppLog {
                 appendLine("设备: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
                 appendLine("系统: Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
                 appendLine("判定: $detail")
-                appendLine("上次走到: ${StartupGuard.lastStage(context)}")
+                appendLine("上次走到: $previousStage")
                 appendLine()
-                appendLine("说明: 上一次启动没有走到首帧就结束了。")
-                appendLine("这类情况通常发生在原生层（着色器 / GPU 驱动），")
-                appendLine("不会走 Java 崩溃处理器，所以没有常规崩溃报告，只留下这条记录。")
+                appendLine("说明: 上一次启动没有走到首帧就结束了。看上面「判定」分两种：")
+                appendLine("  · 「界面已创建但没走到首帧」= 真的卡在打开界面这一步；")
+                appendLine("  · 「界面都没创建、死在 Application.onCreate 里」= 进程在 Application 阶段就没了。")
+                appendLine("没有 Java 堆栈时，通常是原生层（着色器 / GPU 驱动）abort，")
+                appendLine("也可能是进程被外部结束（装新包 / 被系统回收 / 后台被杀）—— 单独一次多为后者。")
+                appendLine("对照日志里的两行锚点：")
+                appendLine("  · 只有「启动 v1.0」= 死在 Application.onCreate 里；")
+                appendLine("  · 「启动 v1.0」+「应用就绪」却没有「界面创建」= 后台进程（提醒 / 备份 / 小组件）。")
                 appendLine()
                 appendLine("=== 近期运行日志（末 80 条）===")
                 _entries.value.takeLast(80).reversed().forEach { appendLine(it.plain) }
