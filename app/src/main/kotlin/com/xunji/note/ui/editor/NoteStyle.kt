@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
@@ -23,6 +25,9 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.sp
 import com.xunji.note.data.Note
 import top.yukonga.miuix.kmp.basic.Text
@@ -102,53 +107,82 @@ fun noteBodyTextStyle(note: Note, fontFamily: FontFamily): TextStyle {
     )
 }
 
-/** 样式面板的一行：标题 + 一排可横向滚动的胶囊选项。 */
+/**
+ * 「样式」面板的一行：**标题在左、选项在右**（一行放下，不再标题占一行、胶囊再占一行）。
+ *
+ * ⚠️ 为什么改（2026-12-20 用户反馈「这页面太大太不美观」）：
+ * 原来是「每条一行一张 SettingsCard」，7 条 = 7 张卡 × (标题行 + 胶囊行)，
+ * 实测占掉屏幕 84%（≈620dp），最下面几张得滚才看得到。
+ * 对照参考实现（memo-notes 的 `FormatPanel`）：它整块**只有 3 行** ——
+ * 段落样式一行 chip、字符样式一组 segmented 控件、列表缩进一行。
+ * 这里按同样思路压：标题内联、胶囊压扁，7 行塞进**一张卡**里。
+ *
+ * @param optionSizes 每项可选字号 —— 给「段落样式」做**视觉预览**用
+ *   （标题/小标题/副标题直接按各自字号显示，一眼看出档位差别；不传就统一字号）。
+ * @param monoIndexes 这些下标用等宽字体显示（「等宽」那一档）。
+ * @param titleWidth 标题列固定宽度（左右对齐才整齐）。
+ */
 @Composable
 fun StyleOptionRow(
     title: String,
     options: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
+    optionSizes: List<TextUnit>? = null,
+    monoIndexes: Set<Int> = emptySet(),
+    titleWidth: Dp = 76.dp,
 ) {
-    // 卡片内的行：上下 10dp、左右 16dp（与全软件卡片内距一致），不再自己做外边距
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = CardMetrics.InnerPaddingHorizontal, vertical = 10.dp),
+            .padding(start = CardMetrics.InnerPaddingHorizontal, top = 9.dp, bottom = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.width(titleWidth),
         )
-        Spacer(Modifier.height(9.dp))
+        // 选项：横向可滚（列多了不至于被压成一团）
         Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = CardMetrics.InnerPaddingHorizontal)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             options.forEachIndexed { index, label ->
                 val selected = index == selectedIndex
                 Box(
                     modifier = Modifier
-                        .clip(CircleShape)
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(17.dp))
                         .background(
                             if (selected) {
-                                MiuixTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
                             } else {
                                 MiuixTheme.colorScheme.surfaceContainerHigh
                             },
                         )
                         .clickable { onSelect(index) }
-                        .padding(horizontal = 15.dp, vertical = 7.dp),
+                        .padding(horizontal = 13.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = label,
-                        style = MiuixTheme.textStyles.footnote1,
+                        fontSize = optionSizes?.getOrNull(index) ?: MiuixTheme.textStyles.footnote1.fontSize,
+                        fontFamily = if (index in monoIndexes) FontFamily.Monospace else FontFamily.Default,
                         color = if (selected) {
                             MiuixTheme.colorScheme.primary
                         } else {
                             MiuixTheme.colorScheme.onSurface
                         },
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }

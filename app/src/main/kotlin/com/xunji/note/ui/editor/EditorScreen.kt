@@ -2588,20 +2588,24 @@ fun EditorScreen(
             title = "样式",
             insideMargin = DpSize(0.dp, 0.dp),
         ) {
-            // 每个分组一张卡片（和全软件一致）
+            // 为什么用「一张卡多行」而不是「一行一张卡」（2026-12-20 用户反馈「太大」）：
+            // 原来 7 行 = 7 张 SettingsCard，每张卡自身还有上下外边距与内距，
+            // 整块占掉屏幕约 84%，最下面几行要滚才看得到。
+            // 现在全部塞进**一张卡**、行间只用一条细分隔线 —— 矮了一半，也更像设置页那种成组的样子。
             Column {
-                // —— 以下三张卡是「Aa」那套格式功能（对照 memo-notes 的格式面板），
-                //    并进同一个「样式」面板 —— 用户要求「和这个合并」。
-                //    样式一栏按**光标所在段**高亮；字符/列表两栏是「点一下做一次」，所以不高亮任何一项。
                 SettingsCard {
+                    // 前 3 行是「Aa」那套格式功能（对照 memo-notes 的格式面板）。
+                    // 段落样式按**光标所在段**高亮；字符/列表两行是「点一下做一次」，不高亮任何一项。
+                    // 「段落样式」各档**按自己的字号显示**（标题大、正文小）—— 一眼看出差别。
                     StyleOptionRow(
                         title = "段落样式",
                         options = paragraphStyleLabels,
                         selectedIndex = currentParagraphStyle(),
                         onSelect = { index -> setParagraphStyle(index) },
+                        optionSizes = paragraphStyleSizes,
+                        monoIndexes = setOf(4),
                     )
-                }
-                SettingsCard {
+                    StyleRowDivider()
                     StyleOptionRow(
                         title = "字符格式",
                         options = charFormatLabels,
@@ -2617,8 +2621,7 @@ fun EditorScreen(
                             }
                         },
                     )
-                }
-                SettingsCard {
+                    StyleRowDivider()
                     StyleOptionRow(
                         title = "列表与缩进",
                         options = listIndentLabels,
@@ -2634,32 +2637,28 @@ fun EditorScreen(
                             }
                         },
                     )
-                }
-                SettingsCard {
+                    StyleRowDivider()
                     StyleOptionRow(
                         title = "正文字号",
                         options = bodySizeLabels,
                         selectedIndex = note.bodySizeIndex.coerceIn(0, bodySizeLabels.lastIndex),
                         onSelect = { index -> repo.updateNote(noteId) { it.copy(bodySizeIndex = index) } },
                     )
-                }
-                SettingsCard {
+                    StyleRowDivider()
                     StyleOptionRow(
                         title = "行距",
                         options = lineHeightLabels,
                         selectedIndex = note.lineHeightIndex.coerceIn(0, lineHeightLabels.lastIndex),
                         onSelect = { index -> repo.updateNote(noteId) { it.copy(lineHeightIndex = index) } },
                     )
-                }
-                SettingsCard {
+                    StyleRowDivider()
                     StyleOptionRow(
                         title = "对齐",
                         options = alignLabels,
                         selectedIndex = note.alignIndex.coerceIn(0, alignLabels.lastIndex),
                         onSelect = { index -> repo.updateNote(noteId) { it.copy(alignIndex = index) } },
                     )
-                }
-                SettingsCard {
+                    StyleRowDivider()
                     StyleOptionRow(
                         title = "字体",
                         options = fontLabelsFor(customFonts),
@@ -2667,7 +2666,8 @@ fun EditorScreen(
                         onSelect = { index -> repo.updateNote(noteId) { it.copy(fontIndex = index) } },
                     )
                 }
-                Spacer(Modifier.height(40.dp))
+                // 底部只留一点缝（原来 40dp，面板变矮之后显得空）
+                Spacer(Modifier.height(18.dp))
             }
         }
 
@@ -3313,6 +3313,22 @@ private val SELECTION_MENU_W = 136.dp
 private val SELECTION_MENU_MAX_H = 300.dp
 
 // 「格式」排：纯文字（正文是纯文本，格式就是往文字里写 Markdown 标记）
+/** 「段落样式」各档在面板里**预览用的字号**（对照 memo-notes：档位越高字越大）。 */
+private val paragraphStyleSizes = listOf(15.sp, 22.sp, 18.sp, 15.sp, 14.sp)
+
+/** 「样式」面板里行与行之间的细分隔线。 */
+@Composable
+private fun StyleRowDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(
+            start = com.xunji.note.ui.components.CardMetrics.InnerPaddingHorizontal,
+            end = 4.dp,
+        ),
+        thickness = 1.dp,
+        color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+    )
+}
+
 /** 「段落样式」5 档（对照 memo-notes：标题 / 小标题 / 副标题 / 正文 / 等宽）。 */
 private val paragraphStyleLabels = listOf("正文", "标题", "小标题", "副标题", "等宽")
 
