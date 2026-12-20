@@ -266,7 +266,31 @@ fun EditorScreen(
     // 正文存成 TextFieldValue（不是纯 String）：划词浮层要读「选区」，
     // 纯 String 里没有光标/选区，浮层就没得依据。
     // 状态本身也留着（contentValueState）：横滑选行的手势要直接改选区。
-    val contentValueState = remember(noteId) { mutableStateOf(TextFieldValue(note.content)) }
+    /**
+     * 表格的目标宽度（单位：一个半角字符 = 1）。
+     * 必须**放在最前面** —— 下面播种正文时就要用它重排表格。
+     */
+    val cfgWidthDp = LocalConfiguration.current.screenWidthDp
+    val tableTargetUnits = remember(cfgWidthDp, note.bodySizeIndex) {
+        // 0.62 是**实测校准**值：本机默认档（17sp）下 1 个单位渲染 10.55dp = 0.62em。
+        // 默认档算出 33 个单位 ≈ 348dp，与正文内容宽（349.8dp）几乎相等 ——
+        // 也就是**和表格编辑器里那张一样大**（用户要求「外面的表格改成和里面的一样大」）。
+        val unitDp = (17f * bodySizeOf(note.bodySizeIndex) * 0.62f).coerceAtLeast(4f)
+        ((cfgWidthDp - 44f) / unitDp).toInt().coerceIn(16, 72)
+    }
+    /**
+     * 正文状态。**播种时就把表格重排到当前宽度**：
+     *
+     * 表格的补宽空格是**写在正文文本里**的（插入/编辑那一刻算一次），
+     * 所以老笔记里的表格还停留在当初那串空格（用户那张只有约 55% 宽）。
+     * 之前我把它放在后面的 `LaunchedEffect` 里做 —— 那依赖效果的执行顺序，不可靠；
+     * 改成**播种时就算好**，打开笔记一定是最新宽度。
+     *
+     * 重排只增删空格：单元格内容与对齐信息都不动（见 util/TableText.kt 的 reflowTables）。
+     */
+    val contentValueState = remember(noteId) {
+        mutableStateOf(TextFieldValue(reflowTables(note.content, tableTargetUnits)))
+    }
     var contentValue by contentValueState
     val content = contentValue.text
     // 正文的 TextLayoutResult：行号 ↔ 字符偏移的唯一依据，横滑选行要用
@@ -566,44 +590,21 @@ fun EditorScreen(
     //  · 用来把它们画成主题色 + 下划线（照着链接的样子画，让人知道可以点）
     //  · 点中链接时直接在外部打开（不消费事件，光标定位照常工作）
     val linkRanges = remember(content) { httpLinkRanges(content) }
-    /** 屏宽（dp）：算表格要补多宽用（CompositionLocal 只能在组合期读）。 */
-    val cfgWidthDp = LocalConfiguration.current.screenWidthDp
     // 表格渲染：把标记藏掉的偏移集合 + 画网格用的行信息（都是内容的纯函数，remember 住）
     val tableMarks = remember(content) { tableMarkOffsets(content) }
     val tableSpans = remember(content) { tableRowSpans(content) }
     // 正文里所有表格的区间：点它任意一处就进表格编辑器（对齐 memo-notes 的「点按表格卡片」）
     val tableRanges = remember(content) { allTableRanges(content) }
     /**
-     * 表格要补到多宽（单位：一个半角字符 = 1）。
-     *
-     * 取「正文一行大概能放多少个半角字符」：正文左右各 22dp 留白，等宽字体下一个半角字符
-     * 约占 0.6 em（≈ 0.6 × 正文字号）。字号直接用笔记自己的（`bodySizeOf`，与
-     * `noteBodyTextStyle` 同源）。算得略偏没关系 —— 只影响补几个空格，
-     * 不影响「各列同宽」这个性质（见 util/TableText.kt 里 renderTable 的说明）。
-     */
-    val tableTargetUnits = remember(cfgWidthDp, note.bodySizeIndex) {
-        // 0.62 是**实测校准**值：本机默认档（17sp）下 1 个单位渲染 10.55dp = 0.62em。
-        // 用 0.6 会多补 1 个单位，表格比正文内容区宽约 9dp（左右都溢出、看着不齐）。
-        // 0.62 是实测值（1 单位 ≈ 10.55dp）。默认档算出 33 个单位 ≈ 348dp，
-        // 与正文内容宽（349.8dp）几乎相等 —— 也就是**和表格编辑器里那张一样大**
-        // （用户要求「外面的表格改成和里面的一样大」）。
-        val unitDp = (17f * bodySizeOf(note.bodySizeIndex) * 0.62f).coerceAtLeast(4f)
-        ((cfgWidthDp - 44f) / unitDp).toInt().coerceIn(16, 72)
-    }
-    /**
-     * 打开笔记时，把正文里的表格按**当前**目标宽度重排一次。
-     *
-     * 为什么必须在这里做：表格的补宽空格是**写在正文文本里**的（插入/编辑那一刻算一次），
-     * 所以「改了宽度公式」对已存在的表格无效 —— 用户看到的还是当初那串空格
-     * （他截图里那张正文表格只有约 60% 宽，正是补宽功能之前建的）。
-     * 重排只增删空格，单元格内容与对齐信息都不动（`reflowTables` 有说明）。
+     * 目标宽度变了（转屏、改字号）时再重排一次。
+     * 首次进入由上面的**播种**负责，所以这里只要「变了才做」。
      */
     LaunchedEffect(noteId, tableTargetUnits) {
         if (tableTargetUnits <= 0) return@LaunchedEffect
         val reflowed = reflowTables(content, tableTargetUnits)
         if (reflowed != content) {
             contentValue = TextFieldValue(reflowed, TextRange(0))
-            AppLog.debug("表格", "打开笔记时按当前宽度重排了正文表格（目标 $tableTargetUnits 单位）")
+            AppLog.debug("表格", "宽度变化后重排正文表格（目标 $tableTargetUnits 单位）")
         }
     }
 
@@ -3450,8 +3451,12 @@ private fun DrawScope.drawTableGrid(
 
     blocks.forEach { block ->
         if (block.isEmpty()) return@forEach
-        val cols = block.maxOfOrNull { it.pipes.size } ?: 0
-        if (cols < 2) return@forEach
+        // ⚠️ 这里取到的是**竖线条数**，不是列数：N 列有 N+1 条竖线。
+        // 之前直接把它当列数用，于是 colW = 宽/条数 偏小、循环也只画到第「条数」条线 ——
+        // 结果**右边界那条线漏画**、而且各列看起来不均（实测灰底伸到 790px、竖线只到 760px）。
+        val pipes = block.maxOfOrNull { it.pipes.size } ?: 0
+        val cols = (pipes - 1).coerceAtLeast(1)
+        if (pipes < 2) return@forEach
 
         // 折行兜底：表格文字一旦超出屏幕（正文字号调到最大、或单元格里写了很长的内容），
         // 一行会折成多个视觉行 —— 那时「一行 = 一条横线」的前提就没了，网格必然错位。
@@ -3470,7 +3475,7 @@ private fun DrawScope.drawTableGrid(
         // 为什么不能逐行各画各的（上一版的 bug，用户截图里那一团错位的线）：
         // 各行的文字长短不同（表头「列1 列2 列3」比数据「1 2 3」长、空行最短），
         // 竖线位置逐行不同 ⇒ 竖线接不上；而横线是按整块宽度画的 ⇒ 出现悬空的横线。
-        val bounds = FloatArray(cols) { Float.NEGATIVE_INFINITY }
+        val bounds = FloatArray(pipes) { Float.NEGATIVE_INFINITY }
         block.forEach { span ->
             span.pipes.forEachIndexed { i, p ->
                 val x = xOf(p)
@@ -3478,7 +3483,7 @@ private fun DrawScope.drawTableGrid(
             }
         }
         val left = bounds[0]
-        val right = bounds[cols - 1]
+        val right = bounds[pipes - 1]
         if (!left.isFinite() || !right.isFinite() || right <= left) return@forEach
 
         val top = yTop(block.first())
@@ -3498,8 +3503,9 @@ private fun DrawScope.drawTableGrid(
         //    位置**均匀分割**（而不是取各列 `|` 的实测 x）：单元格已经按等宽补齐，
         //    等宽字体下每列视觉宽度本来就相同 —— 均匀分割比逐字符 measured x 更贴合，
         //    也不会因为某个字符的边距误差让某一列显得更宽。
+        // 画 cols+1 条（含右边界）：均匀分割，右边界那条就是表格右边线
         val colW = (right - left) / cols
-        for (i in 0 until cols) {
+        for (i in 0..cols) {
             val x = left + colW * i
             drawLine(lineColor, Offset(x, top), Offset(x, bottom), strokeWidth = strokePx)
         }
