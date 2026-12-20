@@ -36,10 +36,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.xunji.note.util.TableAlign
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -57,31 +59,46 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  *  · 底栏四颗：**添加行 / 添加列 / 删除行 / 删除列**（后两颗只在还删得动时出现）；
  *  · 格子有边框、整张表圆角裁切；**横竖都能滚**（列多了不挤）。
  *
- * 与 memo-notes 的三处不同（都是寻记这边的既定口径）：
- *  ① 它把表格存成 `List<List<String>>` 走二进制文档；寻记**表格就是正文里的 Markdown**，
- *     所以这里只交出 `List<List<String>>`，写回正文由调用方做（见 util/TableText.kt）；
- *  ② 它靠「返回即保存」；这里用**明确的「完成」**，返回键也按保存处理（不丢改动）；
- *  ③ 颜色全部走 MiuixTheme，跟随深色模式（它是自己的 iOS 色板）。
+ * 比 memo-notes 多的两处：
+ *  ① **逐列对齐**（左/中/右，循环切换）—— 写回到 Markdown 分隔行的 `:---` / `:---:` / `---:`；
+ *  ② 返回键按「完成」处理，不丢改动；颜色全走 MiuixTheme，跟随深色模式。
+ *
+ * ⚠️ 对齐按钮行和表格**必须在同一个 horizontalScroll 容器里** ——
+ * 两个独立的横向可滚区域各滚各的，列一多按钮就和下面的格子错位。
  */
 @Composable
 fun TableEditorDialog(
     initial: List<List<String>>,
+    initialAligns: List<TableAlign>,
     onDismiss: () -> Unit,
-    /** 完成（或返回键）：交出编辑后的单元格，由调用方写回正文。 */
-    onDone: (List<List<String>>) -> Unit,
+    /** 完成（或返回键）：交出编辑后的单元格与列对齐，由调用方写回正文。 */
+    onDone: (List<List<String>>, List<TableAlign>) -> Unit,
     /** 「删除表格」：把整张表从正文里摘掉（调用方执行，然后关掉弹层）。 */
     onDeleteTable: () -> Unit,
 ) {
     val cs = MiuixTheme.colorScheme
     val haptics = LocalXunjiHaptics.current
-    // 行是高亮单元格的宽（132dp 是 memo-notes 的值；这里用 120dp，三列正好铺满 394dp 屏）
+    // 格子宽度：memo-notes 用 132dp；这里 120dp，三列正好铺满 394dp 的屏
     val cellW = 120.dp
     val cellMinH = 46.dp
 
     val rows = remember(initial) {
         mutableStateListOf<List<String>>().apply { addAll(initial) }
     }
-    var cols by remember(initial) { mutableIntStateOf((initial.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)) }
+    var cols by remember(initial) {
+        mutableIntStateOf((initial.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1))
+    }
+    var aligns by remember(initial) {
+        mutableStateOf(initialAligns.toList())
+    }
+
+    /** 取某一列的对齐（越界兜底为「左」）。 */
+    fun alignAt(c: Int): TableAlign = aligns.getOrElse(c) { TableAlign.Left }
+
+    /** 补齐 aligns 到 [cols] 列。 */
+    fun ensureAligns() {
+        if (aligns.size < cols) aligns = aligns + List(cols - aligns.size) { TableAlign.Left }
+    }
 
     /** 写一格（不够长就先补齐这一行的列数）。 */
     fun setCell(r: Int, c: Int, v: String) {
@@ -100,6 +117,7 @@ fun TableEditorDialog(
     fun addCol() {
         cols += 1
         for (i in rows.indices) rows[i] = rows[i] + ""
+        ensureAligns()
         haptics.tap()
     }
 
@@ -113,10 +131,26 @@ fun TableEditorDialog(
         if (cols <= 1) return
         cols -= 1
         for (i in rows.indices) rows[i] = rows[i].take(cols)
+        ensureAligns()
         haptics.tap()
     }
 
-    fun finish() = onDone(rows.map { r -> (0 until cols).map { r.getOrElse(it) { "" } } })
+    /** 循环切换某一列的对齐：左 → 中 → 右 → 左。 */
+    fun cycleAlign(c: Int) {
+        ensureAligns()
+        val next = when (alignAt(c)) {
+            TableAlign.Left -> TableAlign.Center
+            TableAlign.Center -> TableAlign.Right
+            TableAlign.Right -> TableAlign.Left
+        }
+        aligns = aligns.toMutableList().also { if (c in it.indices) it[c] = next }
+        haptics.toggle(true)
+    }
+
+    fun finish() {
+        ensureAligns()
+        onDone(rows.map { r -> (0 until cols).map { r.getOrElse(it) { "" } } }, aligns.take(cols))
+    }
 
     Dialog(
         // 返回键/点外面 → 按「完成」处理，不丢改动（memo-notes 也是这个行为）
@@ -160,7 +194,7 @@ fun TableEditorDialog(
                 TablePill(text = "完成", primary = true) { finish() }
             }
 
-            // —— 表格本体：横竖都能滚 ——
+            // —— 表格本体：横竖都能滚（对齐按钮行与表格在**同一个**横向容器里）——
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -168,6 +202,31 @@ fun TableEditorDialog(
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
+                // 对齐按钮行：每列一颗，点一下循环「左 → 中 → 右」
+                Row {
+                    for (c in 0 until cols) {
+                        Box(
+                            modifier = Modifier
+                                .width(cellW)
+                                .height(28.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) { cycleAlign(c) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = when (alignAt(c)) {
+                                    TableAlign.Left -> "居左"
+                                    TableAlign.Center -> "居中"
+                                    TableAlign.Right -> "居右"
+                                },
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = cs.onSurfaceVariantSummary,
+                            )
+                        }
+                    }
+                }
                 Column(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
@@ -182,7 +241,9 @@ fun TableEditorDialog(
                                     modifier = Modifier
                                         .width(cellW)
                                         .heightIn(min = cellMinH)
-                                        .background(if (header) cs.surfaceContainerHigh else cs.surfaceContainer)
+                                        .background(
+                                            if (header) cs.surfaceContainerHigh else cs.surfaceContainer,
+                                        )
                                         .border(0.5.dp, cs.outline)
                                         .padding(horizontal = 10.dp, vertical = 12.dp),
                                 ) {
@@ -200,6 +261,11 @@ fun TableEditorDialog(
                                             fontSize = 15.sp,
                                             color = cs.onSurface,
                                             fontWeight = if (header) FontWeight.SemiBold else FontWeight.Normal,
+                                            textAlign = when (alignAt(c)) {
+                                                TableAlign.Left -> TextAlign.Start
+                                                TableAlign.Center -> TextAlign.Center
+                                                TableAlign.Right -> TextAlign.End
+                                            },
                                         ),
                                         cursorBrush = SolidColor(cs.primary),
                                         modifier = Modifier.fillMaxWidth(),
@@ -229,7 +295,7 @@ fun TableEditorDialog(
     }
 }
 
-/** 表格编辑器里的胶囊按钮（底栏那四颗；主按钮用主题色）。 */
+/** 表格编辑器里的胶囊按钮（底栏那几颗；主按钮用主题色）。 */
 @Composable
 private fun TablePill(
     text: String,

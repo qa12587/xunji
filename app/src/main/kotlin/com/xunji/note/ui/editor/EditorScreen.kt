@@ -194,6 +194,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xunji.note.ui.components.XunjiBottomSheet
 import com.xunji.note.ui.components.XunjiDialog
 import com.xunji.note.util.AudioRecorder
+import com.xunji.note.util.TableAlign
+import com.xunji.note.util.allTableRanges
 import com.xunji.note.util.defaultTable
 import com.xunji.note.util.findTableAt
 import com.xunji.note.util.renderTable
@@ -320,7 +322,7 @@ fun EditorScreen(
      * 完成后按这个区间替换，光标落在表格之后。
      */
     var editingTable by remember(noteId) {
-        mutableStateOf<Pair<List<List<String>>, IntRange>?>(null)
+        mutableStateOf<Triple<List<List<String>>, IntRange, List<TableAlign>>?>(null)
     }
     // 朗读中（图标在「朗读 / 暂停」之间切）
     var speaking by remember(noteId) { mutableStateOf(false) }
@@ -556,6 +558,14 @@ fun EditorScreen(
     //  · 用来把它们画成主题色 + 下划线（照着链接的样子画，让人知道可以点）
     //  · 点中链接时直接在外部打开（不消费事件，光标定位照常工作）
     val linkRanges = remember(content) { httpLinkRanges(content) }
+    // 正文里所有表格的区间：点它任意一处就进表格编辑器（对齐 memo-notes 的「点按表格卡片」）
+    val tableRanges = remember(content) { allTableRanges(content) }
+    /** 点正文某处：落在表格里就开编辑器。返回是否命中。 */
+    fun openTableAt(offset: Int): Boolean {
+        val t = findTableAt(content, offset) ?: return false
+        editingTable = Triple(t.cells, t.start until t.end, t.aligns)
+        return true
+    }
     fun openLink(url: String) {
         val ok = runCatching {
             context.startActivity(
@@ -675,9 +685,13 @@ fun EditorScreen(
      * [range] 为空区间（first == last）时表示「还没插进正文」→ 在这里插入；
      * 否则替换掉原来那段（原来没有 `|---|` 分隔行的话会被补上，不然 Markdown 不成表）。
      */
-    fun applyTableEdit(range: IntRange, cells: List<List<String>>) {
+    fun applyTableEdit(
+        range: IntRange,
+        cells: List<List<String>>,
+        aligns: List<TableAlign> = emptyList(),
+    ) {
         if (cells.isEmpty()) return
-        val text = renderTable(cells)
+        val text = renderTable(cells, aligns)
         val from = range.first.coerceIn(0, content.length)
         val to = (range.last + 1).coerceIn(from, content.length)
         val needNl = from > 0 && content.getOrNull(from - 1) != '\n'
@@ -832,12 +846,12 @@ fun EditorScreen(
                 val at = contentValue.selection.max.coerceIn(0, content.length)
                 val existing = findTableAt(content, at)
                 if (existing != null) {
-                    editingTable = existing.cells to (existing.start until existing.end)
+                    editingTable = Triple(existing.cells, existing.start until existing.end, existing.aligns)
                 } else {
                     // 需要换行的话先补一个（别把表格塞进上一行文字里）
                     val needNl = at > 0 && content.getOrNull(at - 1) != '\n'
                     val anchor = if (needNl) at + 1 else at
-                    editingTable = defaultTable() to (anchor until anchor)
+                    editingTable = Triple(defaultTable(), anchor until anchor, emptyList())
                 }
             }
 
@@ -1234,7 +1248,7 @@ fun EditorScreen(
                                 )
                                 // 点正文里的链接 → 外部打开。刻意**不消费**事件：
                                 // 光标定位、长按选词、横滑选行都照常，我们只额外看一眼点的是不是链接。
-                                .pointerInput(linkRanges) {
+                                .pointerInput(linkRanges to tableRanges) {
                                     awaitEachGesture {
                                         val down = awaitFirstDown(requireUnconsumed = false)
                                         var moved = false
@@ -1251,10 +1265,15 @@ fun EditorScreen(
                                         // 只有原地一下才算点击（拖动、选词都不算）
                                         if (!moved) {
                                             val layout = bodyTextLayout.value
-                                            if (layout != null && linkRanges.isNotEmpty()) {
+                                            if (layout != null) {
                                                 val offset = layout.getOffsetForPosition(down.position)
-                                                linkRanges.firstOrNull { offset in it }?.let { range ->
-                                                    openLink(content.substring(range.first, range.last + 1))
+                                                // 表格优先：点表格任意处 → 进表格编辑器；
+                                                // 不在表里才看是不是链接（表格里点链接的诉求很低，
+                                                // 而「点表格进编辑器」是明确要的交互）
+                                                if (!openTableAt(offset)) {
+                                                    linkRanges.firstOrNull { offset in it }?.let { range ->
+                                                        openLink(content.substring(range.first, range.last + 1))
+                                                    }
                                                 }
                                             }
                                         }
@@ -2509,16 +2528,17 @@ fun EditorScreen(
         }
 
         // —— 表格编辑器（全屏）——
-        editingTable?.let { (cells, range) ->
+        editingTable?.let { (cells, range, aligns) ->
             TableEditorDialog(
                 initial = cells,
+                initialAligns = aligns,
                 // 返回键也按「完成」处理，不丢改动
                 onDismiss = {
-                    applyTableEdit(range, cells)
+                    applyTableEdit(range, cells, aligns)
                 },
-                onDone = { edited ->
+                onDone = { edited, editedAligns ->
                     editingTable = null
-                    applyTableEdit(range, edited)
+                    applyTableEdit(range, edited, editedAligns)
                 },
                 onDeleteTable = {
                     editingTable = null

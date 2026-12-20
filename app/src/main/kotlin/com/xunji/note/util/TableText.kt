@@ -5,22 +5,27 @@ package com.xunji.note.util
  *
  * 为什么表格**仍然以 Markdown 纯文本存在正文里**（而不是像 memo-notes 那样存成二进制文档）：
  * 寻记正文是纯文本，导出 HTML / PDF / Markdown、查找替换、备份、搜索全都建立在它上面；
- * 一旦把表格变成「外部数据」，这些能力全都要跟着改一遍，还会出现「正文与表格对不上」的脏状态。
- * 所以这里只做两件事：**从正文里认出表格**、**把编辑结果写回正文**。
+ * 一旦把表格变成「外部数据」，这些能力全要跟着改一遍，还会出现「正文与表格对不上」的脏状态。
+ * 所以这里只做三件事：**从正文里认出表格**、**把编辑结果写回正文**、**支持列对齐**。
  *
  * 对照 memo-notes（cndichengyu/memo-notes）的 `TableEditor`：它的交互（全屏编辑、
  * 每格单独编辑、增删行列、首行当表头加粗）值得学；但它的表格是 `List<List<String>>`
  * 走 DocCodec 二进制序列化，那套寻记用不了 —— 只借交互，不借存储。
  */
+/** 列对齐：左（默认）/ 中 / 右。对应 Markdown 分隔行里的 `:---` / `:---:` / `---:`。 */
+enum class TableAlign { Left, Center, Right }
+
 data class TableData(
     /** 每行的单元格；行数 ≥ 1。 */
     val cells: List<List<String>>,
     /** 在正文里的起始下标（含，整行起）。 */
     val start: Int,
-    /** 在正文里的结束下标（不含）。 = 最后一行末尾（可能含换行） */
+    /** 在正文里的结束下标（不含）= 最后一行末尾。 */
     val end: Int,
     /** 原文里有没有 `| --- |` 那行分隔线（没写的话写回时补上，否则不成表）。 */
     val hasDivider: Boolean,
+    /** 各列对齐（长度 = 列数；原文没写就全是左）。 */
+    val aligns: List<TableAlign> = emptyList(),
 ) {
     val cols: Int get() = cells.maxOfOrNull { it.size } ?: 1
 }
@@ -44,6 +49,17 @@ private fun isDividerLine(line: String): Boolean {
     }
 }
 
+/** 从分隔行解析每列对齐。 */
+private fun alignsOf(dividerLine: String): List<TableAlign> =
+    splitCells(dividerLine).map { c ->
+        val t = c.trim()
+        when {
+            t.startsWith(":") && t.endsWith(":") -> TableAlign.Center
+            t.endsWith(":") -> TableAlign.Right
+            else -> TableAlign.Left
+        }
+    }
+
 /** 把一行切成单元格（吃掉首尾竖线、还原 `\|`）。 */
 private fun splitCells(line: String): List<String> {
     var s = line.trim().replace("\\|", ESCAPED_PIPE.toString())
@@ -60,20 +76,14 @@ private fun splitCells(line: String): List<String> {
  */
 fun findTableAt(text: String, offset: Int): TableData? {
     val at = offset.coerceIn(0, text.length)
-    // 光标所在行的起止
-    val lineStart = text.lastIndexOf('\n', (at - 1).coerceAtLeast(0)).let {
-        if (at == 0) 0 else it + 1
-    }
+    val lineStart = if (at == 0) 0 else text.lastIndexOf('\n', at - 1).let { it + 1 }
     val lineEnd = text.indexOf('\n', at).let { if (it < 0) text.length else it }
     if (!isTableLine(text.substring(lineStart, lineEnd))) return null
 
-    // 往上、往下扩到相邻的表行
     var start = lineStart
     while (start > 0) {
-        val prevEnd = start - 1                       // 上一行末尾的 \n
-        val prevStart = text.lastIndexOf('\n', (prevEnd - 1).coerceAtLeast(0)).let {
-            if (prevEnd == 0) 0 else it + 1
-        }
+        val prevEnd = start - 1
+        val prevStart = if (prevEnd == 0) 0 else text.lastIndexOf('\n', prevEnd - 1) + 1
         if (!isTableLine(text.substring(prevStart, prevEnd))) break
         start = prevStart
     }
@@ -86,8 +96,8 @@ fun findTableAt(text: String, offset: Int): TableData? {
         end = nextEnd
     }
 
-    // 逐行解析（分隔行不代表数据，但要记住它存在）
     var divider = false
+    var aligns: List<TableAlign> = emptyList()
     val cells = mutableListOf<List<String>>()
     var p = start
     while (p <= end) {
@@ -96,30 +106,66 @@ fun findTableAt(text: String, offset: Int): TableData? {
         val line = text.substring(p, le)
         if (isDividerLine(line)) {
             divider = true
+            aligns = alignsOf(line)
         } else {
             cells += splitCells(line)
         }
         p = le + 1
     }
     if (cells.isEmpty()) return null
-    return TableData(cells = cells, start = start, end = end, hasDivider = divider)
+    return TableData(cells = cells, start = start, end = end, hasDivider = divider, aligns = aligns)
+}
+
+/**
+ * 全文里所有表格的字符区间（**闭区间**，可直接拿来判断 `offset in range`）。
+ *
+ * 给「点正文里的表格就进编辑器」用 —— 和 memo-notes 的「点按表格卡片进全屏编辑器」同一个诉求。
+ */
+fun allTableRanges(text: String): List<IntRange> {
+    val out = mutableListOf<IntRange>()
+    var p = 0
+    var runStart = -1
+    var runEnd = -1
+    while (true) {
+        val nl = text.indexOf('\n', p)
+        val le = if (nl < 0) text.length else nl
+        val line = if (le > p) text.substring(p, le) else ""
+        if (isTableLine(line)) {
+            if (runStart < 0) runStart = p
+            runEnd = le
+        } else if (runStart >= 0) {
+            out += runStart..(runEnd - 1).coerceAtLeast(runStart)
+            runStart = -1
+        }
+        if (nl < 0) break
+        p = nl + 1
+    }
+    if (runStart >= 0) out += runStart..(runEnd - 1).coerceAtLeast(runStart)
+    return out
 }
 
 /**
  * 把单元格渲染回 Markdown 表格文本（**末尾带一个换行**，方便接下一段）。
  *
  * 第一行是表头，紧跟一行 `| --- |` —— 没有它 Markdown 不成表（导出 HTML 也认不出）。
+ * [aligns] 逐列给出对齐（`|:--:|` 居中、`|--:|` 右对齐），缺省全左。
  */
-fun renderTable(cells: List<List<String>>): String {
+fun renderTable(cells: List<List<String>>, aligns: List<TableAlign> = emptyList()): String {
     val cols = (cells.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
     fun esc(s: String) = s.replace("\\", "\\\\").replace("|", "\\|").replace("\n", " ").trim()
     val rows = cells.map { r -> (0 until cols).map { c -> esc(r.getOrElse(c) { "" }) } }
     val sb = StringBuilder()
-    val empty = List(cols) { "" }
-    val body = if (rows.isEmpty()) listOf(empty) else rows
+    val body = if (rows.isEmpty()) listOf(List(cols) { "" }) else rows
+    val divider = (0 until cols).map { c ->
+        when (aligns.getOrElse(c) { TableAlign.Left }) {
+            TableAlign.Left -> "---"
+            TableAlign.Center -> ":---:"
+            TableAlign.Right -> "---:"
+        }
+    }
     body.forEachIndexed { i, row ->
         sb.append("| ").append(row.joinToString(" | ")).append(" |\n")
-        if (i == 0) sb.append("| ").append(List(cols) { "---" }.joinToString(" | ")).append(" |\n")
+        if (i == 0) sb.append("| ").append(divider.joinToString(" | ")).append(" |\n")
     }
     return sb.toString()
 }
