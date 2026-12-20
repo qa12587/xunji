@@ -219,6 +219,30 @@ fun allTableRanges(text: String): List<IntRange> {
 }
 
 /**
+ * 把全文里的表格按 [targetUnits] **重排一遍**（只动空白，单元格内容与对齐信息都不变）。
+ *
+ * 为什么需要它：表格的补宽空格是**写进正文文本**的（插入/编辑那一刻按当时的目标宽度算一次）。
+ * 于是「改了宽度公式」对已经存在的表格完全无效 —— 用户看到的还是当初那串空格
+ * （他截图里那张只有约 60% 宽，正是因为它是补宽功能之前建的）。
+ * 打开笔记时调用一次，观感立刻与表格编辑器里那张一致。
+ *
+ * 语义安全：只增删空格，`splitCells` / GFM / 导出 HTML 都会 trim ⇒ 内容与语义完全不变。
+ */
+fun reflowTables(text: String, targetUnits: Int): String {
+    if (targetUnits <= 0 || !text.contains('|')) return text
+    // 从后往前替换：前面的区间偏移不受影响
+    val blocks = allTableRanges(text)
+        .mapNotNull { r -> findTableAt(text, r.first) }
+        .sortedByDescending { it.start }
+    var out = text
+    for (b in blocks) {
+        val rendered = renderTable(b.cells, b.aligns, targetUnits).trimEnd('\n')
+        out = out.substring(0, b.start) + rendered + out.substring(b.end)
+    }
+    return out
+}
+
+/**
  * 把单元格渲染回 Markdown 表格文本（**末尾带一个换行**，方便接下一段）。
  *
  * 第一行是表头，紧跟一行 `| --- |` —— 没有它 Markdown 不成表（导出 HTML 也认不出）。

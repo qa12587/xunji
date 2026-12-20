@@ -206,6 +206,7 @@ import com.xunji.note.util.allTableRanges
 import com.xunji.note.util.defaultTable
 import com.xunji.note.util.findTableAt
 import com.xunji.note.util.renderTable
+import com.xunji.note.util.reflowTables
 import com.xunji.note.util.MAX_RECORD_MS
 import com.xunji.note.ui.components.NoteAudioRow
 import com.xunji.note.ui.components.DrawingBoardDialog
@@ -583,11 +584,29 @@ fun EditorScreen(
     val tableTargetUnits = remember(cfgWidthDp, note.bodySizeIndex) {
         // 0.62 是**实测校准**值：本机默认档（17sp）下 1 个单位渲染 10.55dp = 0.62em。
         // 用 0.6 会多补 1 个单位，表格比正文内容区宽约 9dp（左右都溢出、看着不齐）。
-        // 实测校准 0.62，再乘一点余量取 0.64：默认档算出 32 个单位（原 34），
-        // 表格比正文内容区**略短一点**、不再溢出右边界（用户反馈「外面怎么就不行」+「短点」）。
-        val unitDp = (17f * bodySizeOf(note.bodySizeIndex) * 0.64f).coerceAtLeast(4f)
+        // 0.62 是实测值（1 单位 ≈ 10.55dp）。默认档算出 33 个单位 ≈ 348dp，
+        // 与正文内容宽（349.8dp）几乎相等 —— 也就是**和表格编辑器里那张一样大**
+        // （用户要求「外面的表格改成和里面的一样大」）。
+        val unitDp = (17f * bodySizeOf(note.bodySizeIndex) * 0.62f).coerceAtLeast(4f)
         ((cfgWidthDp - 44f) / unitDp).toInt().coerceIn(16, 72)
     }
+    /**
+     * 打开笔记时，把正文里的表格按**当前**目标宽度重排一次。
+     *
+     * 为什么必须在这里做：表格的补宽空格是**写在正文文本里**的（插入/编辑那一刻算一次），
+     * 所以「改了宽度公式」对已存在的表格无效 —— 用户看到的还是当初那串空格
+     * （他截图里那张正文表格只有约 60% 宽，正是补宽功能之前建的）。
+     * 重排只增删空格，单元格内容与对齐信息都不动（`reflowTables` 有说明）。
+     */
+    LaunchedEffect(noteId, tableTargetUnits) {
+        if (tableTargetUnits <= 0) return@LaunchedEffect
+        val reflowed = reflowTables(content, tableTargetUnits)
+        if (reflowed != content) {
+            contentValue = TextFieldValue(reflowed, TextRange(0))
+            AppLog.debug("表格", "打开笔记时按当前宽度重排了正文表格（目标 $tableTargetUnits 单位）")
+        }
+    }
+
     /** 点正文某处：落在表格里就开编辑器。返回是否命中。 */
     fun openTableAt(offset: Int): Boolean {
         val t = findTableAt(content, offset) ?: return false
