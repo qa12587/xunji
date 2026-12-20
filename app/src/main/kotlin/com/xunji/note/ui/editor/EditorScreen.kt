@@ -1027,7 +1027,14 @@ fun EditorScreen(
                     .padding(
                         start = 22.dp,
                         end = 22.dp,
-                        top = padding.calculateTopPadding() + 56.dp,
+                        top = padding.calculateTopPadding() + if (showFind && !recording) {
+                            // 查找条占着顶栏：让位从 56dp 提到它实际的高度
+                            // （收起时约 68dp；展开「替换」那行会高出一截）
+                            if (showReplaceRow) 116.dp else 68.dp
+                        } else {
+                            // 平时：状态栏 + 悬浮返回栏（56dp）
+                            56.dp
+                        },
                     ),
             ) {
 
@@ -1857,42 +1864,6 @@ fun EditorScreen(
                 showSnackbar("已替换 $count 处")
             }
 
-            if (showFind && !recording) {
-                FindReplaceBar(
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                    query = findQuery,
-                    onQueryChange = {
-                        findQuery = it
-                        findCursor = 0
-                    },
-                    replaceText = replaceQuery,
-                    onReplaceChange = { replaceQuery = it },
-                    matchCount = findMatches.size,
-                    currentIndex = findCursor,
-                    expanded = showReplaceRow,
-                    onToggleExpand = { showReplaceRow = !showReplaceRow },
-                    onPrev = {
-                        if (findMatches.isNotEmpty()) {
-                            jumpToMatch((findCursor - 1 + findMatches.size) % findMatches.size)
-                        }
-                    },
-                    onNext = {
-                        if (findMatches.isNotEmpty()) {
-                            jumpToMatch((findCursor + 1) % findMatches.size)
-                        }
-                    },
-                    onReplaceOne = { replaceCurrent() },
-                    onReplaceAll = { replaceAllMatches() },
-                    onClose = {
-                        showFind = false
-                        showReplaceRow = false
-                        findQuery = ""
-                        replaceQuery = ""
-                    },
-                    backdrop = bodyBackdrop,
-                )
-            }
-
             // 底栏那排：读「已选中且在显示范围内的前 5 个」（见文件末尾 editorBarVisibleIds）
             val editorBarItems = editorBarVisibleIds(settings)
             // 底栏不在场时（选了字 / 查找 / 录音）把小菜单也收起来，
@@ -1996,6 +1967,47 @@ fun EditorScreen(
                     // 关掉模糊时顶栏铺笔记底色（编辑器整页都是有色的，不能用页面默认底色）
                     disabledBackground = pageBackground,
                 ) {
+                    // —— 查找与替换：占顶栏这个位置（用户要求「自动到顶栏」）——
+                    // 打开查找时，正常顶栏（返回 / 分享 / 更多）整条让位给查找条，
+                    // 于是它就在状态栏下方、顶栏原来待的地方；正文那边也同步多让一点位
+                    // （见内容区的 top padding），标题不会被压住。
+                    // 注：下面 Row 那段的缩进没跟着 else 再收一层 —— 纯粹为了少动 190 行，
+                    // Kotlin 按花括号解析，不影响行为。
+                    if (showFind && !recording) {
+                        FindReplaceBar(
+                            modifier = Modifier,
+                            query = findQuery,
+                            onQueryChange = {
+                                findQuery = it
+                                findCursor = 0
+                            },
+                            replaceText = replaceQuery,
+                            onReplaceChange = { replaceQuery = it },
+                            matchCount = findMatches.size,
+                            currentIndex = findCursor,
+                            expanded = showReplaceRow,
+                            onToggleExpand = { showReplaceRow = !showReplaceRow },
+                            onPrev = {
+                                if (findMatches.isNotEmpty()) {
+                                    jumpToMatch((findCursor - 1 + findMatches.size) % findMatches.size)
+                                }
+                            },
+                            onNext = {
+                                if (findMatches.isNotEmpty()) {
+                                    jumpToMatch((findCursor + 1) % findMatches.size)
+                                }
+                            },
+                            onReplaceOne = { replaceCurrent() },
+                            onReplaceAll = { replaceAllMatches() },
+                            onClose = {
+                                showFind = false
+                                showReplaceRow = false
+                                findQuery = ""
+                                replaceQuery = ""
+                            },
+                            backdrop = bodyBackdrop,
+                        )
+                    } else {
                     Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2183,6 +2195,7 @@ fun EditorScreen(
                             }
                         }
                 }
+                    }   // else（正常顶栏）收尾
                 }
             }
         }
@@ -3384,10 +3397,12 @@ private fun FindReplaceBar(
 
     Column(
         modifier = modifier
-            .imePadding()
-            .navigationBarsPadding()
+            // 它现在挂在**顶栏**那个位置（见 XunjiTopBarBandHost 那段）：让开状态栏。
+            // 原来那套「imePadding + navigationBarsPadding + 贴底 8dp」是贴屏幕底部时的口径，
+            // 挪到顶栏就用不到了。
+            .statusBarsPadding()
             .padding(horizontal = 12.dp)
-            .padding(bottom = 8.dp)
+            .padding(vertical = 6.dp)
             .fillMaxWidth()
             .xunjiBarSurface(backdrop)
             .padding(8.dp),
