@@ -3519,7 +3519,11 @@ private fun ImageViewerDialog(
 
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onClose,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        // decorFitsSystemWindows = false：看图是全屏黑底，铺满（含状态栏区域）才对
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
         Box(
             modifier = Modifier

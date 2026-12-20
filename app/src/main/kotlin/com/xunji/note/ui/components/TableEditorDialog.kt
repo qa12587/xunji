@@ -159,7 +159,11 @@ fun TableEditorDialog(
     Dialog(
         // 返回键/点外面 → 按「完成」处理，不丢改动（memo-notes 也是这个行为）
         onDismissRequest = { finish() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        // decorFitsSystemWindows = false：背景才能铺到状态栏区域（顶栏已用 statusBarsPadding 让位）
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
         Column(
             modifier = Modifier

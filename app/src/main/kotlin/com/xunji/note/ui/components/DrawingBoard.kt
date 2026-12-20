@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -130,12 +132,23 @@ fun DrawingBoardDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        // decorFitsSystemWindows = false：让内容与背景**延伸到状态栏区域**。
+        // 默认 true 时窗口内容区不含状态栏 ⇒ 背景铺不到那里，状态栏露出窗口空白（灰带）。
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                // 背景先铺满（含状态栏与导航条区域）
                 .background(MiuixTheme.colorScheme.background)
+                // ⚠️ 顺序不能反：insets 让位必须放在 background **之后** ——
+                // 反过来背景就只铺到让位后的区域内，状态栏又露灰带。
+                // decorFitsSystemWindows = false 之后内容会顶到屏幕边缘，所以要自己让开。
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .padding(top = 44.dp, bottom = 20.dp, start = 16.dp, end = 16.dp),
         ) {
             // 顶栏：关闭 / 标题 / 撤销 / 重做 / 清空 / 完成（小米也是「撤销·重做·完成」在顶栏）
