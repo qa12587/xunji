@@ -263,9 +263,13 @@ fun renderTable(
         val natural = colUnits.sum() + separators + cellBox
         val deficit = targetUnits - natural
         if (deficit > 0) {
+            // ⚠️ 所有列取**同一宽度**：余数不能摊给某几列。
+            // 原来写的是 `each + (if (c < rem) 1 else 0)` —— 前 rem 列各多 1 个单位
+            // （1 个单位 ≈ 10.5dp，肉眼可见），用户报的「第一列比第二三列大」就是这个。
+            // 代价：取整后剩下的不足 1 个单位的余量用不上，表格会离右边界差最多 (cols-1) 个单位
+            // —— 宁可右边留一点余量，也不能让某一列明显比别的宽。
             val each = deficit / cols
-            val rem = deficit % cols
-            for (c in 0 until cols) colUnits[c] += each + (if (c < rem) 1 else 0)
+            if (each > 0) for (c in 0 until cols) colUnits[c] += each
         }
     }
 
