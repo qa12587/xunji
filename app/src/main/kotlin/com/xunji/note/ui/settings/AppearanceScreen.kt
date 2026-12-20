@@ -369,7 +369,7 @@ fun AppearanceScreen(
                         AppLog.info("触感反馈", if (on) "已开启" else "已关闭")
                     },
                     title = "触感反馈",
-                    summary = smallHint(settings, "拖动底栏与按压卡片时振动"),
+                    summary = smallHint(settings, "拖动与按压时振动"),
                 )
                 OverlayDropdownPreference(
                     items = XunjiMaterial.labels(),
@@ -625,10 +625,7 @@ fun AppearanceScreen(
                         onMove = { id, delta ->
                             repo.updateSettings { s -> editorBarMove(s, id, delta) }
                         },
-                        hint = "按住上下拖动排序；关掉的自动沉到底部（沉底那批不能拖，先点一下开关打开）。" +
-                            "一排最多显示 5 个。" +
-                            "「插入」「导出」是两颗分组按钮，点开就是小菜单；" +
-                            "关掉它们，里面的操作会回到「笔记操作」菜单里",
+                        hint = "拖动排序；关掉的沉到底部，最多 5 个",
                     )
                     Spacer(Modifier.height(10.dp))
                 }
@@ -650,9 +647,7 @@ fun AppearanceScreen(
                         hidden = settings.noteMenuHidden,
                         onToggle = { id -> repo.updateSettings { s -> noteMenuToggle(s, id) } },
                         onMove = { id, delta -> repo.updateSettings { s -> noteMenuMove(s, id, delta) } },
-                        hint = "这里就是「笔记操作」菜单（右上角那颗「更多」点开）里会出现的那几项；" +
-                            "关掉的自动沉到底部。" +
-                            "摆在编辑器底栏上的按钮不在此列 —— 想挪进菜单，去上面那项里把它们关掉",
+                        hint = "「更多」菜单里的项；关掉的沉到底部",
                     )
                     Spacer(Modifier.height(10.dp))
                 }
@@ -729,7 +724,7 @@ fun AppearanceScreen(
                     hidden = settings.selectionBarHidden,
                     onToggle = toggleSelectionBarItem,
                     onMove = moveSelectionBarItem,
-                    hint = "按住上下拖动排序；关掉的自动沉到底部；全部藏起来时回落成默认那排",
+                    hint = "拖动排序；全藏起来回落默认那排",
                 )
                 Spacer(Modifier.height(10.dp))
             }

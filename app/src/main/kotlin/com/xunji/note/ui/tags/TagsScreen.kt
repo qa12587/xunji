@@ -253,7 +253,7 @@ private fun TagsPage(
                     // 删除放最左/最上（全项目统一：删除类操作永远排第一）
                     BasicComponent(
                         title = "删除标签",
-                        summary = smallHint(settings, "标签会从所有笔记上摘掉，笔记本身不动"),
+                        summary = smallHint(settings, "从所有笔记上摘掉，笔记保留"),
                         startAction = {
                             Icon(
                                 imageVector = MiuixIcons.Symbol.Delete.toImageVector(),
@@ -322,7 +322,7 @@ private fun TagsPage(
         XunjiDialog(
             show = deleting != null,
             title = "删除这个标签？",
-            summary = deleting?.let { "#$it 会从所有用到它的笔记上摘掉，笔记本身不会被删" },
+            summary = deleting?.let { "#$it 从所有笔记上摘掉，笔记保留" },
             onDismissRequest = { deleteTarget = null },
         ) {
             ConfirmButtons(

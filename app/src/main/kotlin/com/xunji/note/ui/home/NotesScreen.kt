@@ -650,7 +650,7 @@ fun NotesScreen(
                             }
                         },
                         // 这行不是"使用说明"，而是操作范围（会影响几条笔记），保留
-                        hint = "将应用到已选中的 ${selection.size} 条笔记",
+                        hint = "应用到已选 ${selection.size} 条",
                         existingTitle = "选中项已有的标签",
                     )
                     Spacer(Modifier.height(10.dp))

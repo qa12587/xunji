@@ -155,7 +155,7 @@ fun NotePrefsScreen(nav: Navigator, showSnackbar: (String) -> Unit) {
                         if (settings.selectionBarFollowSelection) {
                             "浮在选中那段文字的上方"
                         } else {
-                            "关掉则贴在屏幕底部（和底部工具栏同一处）"
+                            "关掉则贴屏幕底部"
                         },
                     ),
                 )
@@ -168,7 +168,7 @@ fun NotePrefsScreen(nav: Navigator, showSnackbar: (String) -> Unit) {
                     title = "Markdown 渲染",
                     summary = smallHint(
                         settings,
-                        "把 # 标题、**加粗**、- 列表这些标记画成样式；正文仍是纯文本，导出不受影响",
+                        "把 # **加粗** 等标记画成样式，正文仍是纯文本",
                     ),
                 )
                 SwitchPreference(
@@ -178,7 +178,7 @@ fun NotePrefsScreen(nav: Navigator, showSnackbar: (String) -> Unit) {
                         AppLog.info("版本", if (on) "版本历史：已开启" else "版本历史：已关闭")
                     },
                     title = "版本历史",
-                    summary = smallHint(settings, "编辑时自动留版本，改坏了能退回；每篇最多 30 个（默认关闭）"),
+                    summary = smallHint(settings, "自动留版本，可退回（每篇 30 个）"),
                 )
             }
 
@@ -202,7 +202,7 @@ fun NotePrefsScreen(nav: Navigator, showSnackbar: (String) -> Unit) {
                         }
                     },
                     title = "待办常驻通知",
-                    summary = smallHint(settings, "通知栏常驻还没做完的待办，清空后自动消失"),
+                    summary = smallHint(settings, "常驻未完成待办"),
                 )
             }
 

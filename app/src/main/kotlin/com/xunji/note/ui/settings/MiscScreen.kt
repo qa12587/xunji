@@ -168,7 +168,7 @@ fun MiscScreen(
                     title = "PDF 阅读",
                     icon = MiuixIcons.Symbol.File.toImageVector(),
                     tileColor = TileColors.Blue,
-                    subtitle = smallHint(settings, "导入 PDF 到应用里翻看（自带阅读器）"),
+                    subtitle = smallHint(settings, "导入后在应用内翻看"),
                     onClick = { nav.push(Route.PdfList) },
                 )
                 SettingsTileRow(

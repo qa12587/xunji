@@ -364,7 +364,7 @@ fun PrivateNotesScreen(
         XunjiDialog(
             show = showForgotConfirm,
             title = "忘记密码？",
-            summary = "密码只存了加密结果、无法找回。移除密码后即可进入，之后可以在设置里重新设一个。",
+            summary = "密码无法找回；移除后即可进入，之后可重设",
             onDismissRequest = { showForgotConfirm = false },
         ) {
             ConfirmButtons(

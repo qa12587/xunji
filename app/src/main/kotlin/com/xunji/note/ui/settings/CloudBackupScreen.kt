@@ -231,7 +231,7 @@ fun CloudBackupScreen(
                     // 这行是说明，归小字提示管（设置与页面里的说明）
                     val passwordHint = smallHint(
                         settings,
-                        "应用密码在坚果云「安全选项 → 添加应用」里生成，别用登录密码。",
+                        "坚果云「安全选项 → 添加应用」里生成；别用登录密码",
                     )
                     if (passwordHint != null) {
                         Text(
@@ -312,7 +312,7 @@ fun CloudBackupScreen(
                     checked = settings.backupIncludeSettings,
                     onCheckedChange = { repo.updateSettings { s -> s.copy(backupIncludeSettings = it) } },
                     title = "设置",
-                    summary = smallHint(settings, "外观 · 底栏 · 排序 · 图标等全部设置"),
+                    summary = smallHint(settings, "外观、底栏、图标等设置"),
                 )
             }
 
@@ -320,7 +320,7 @@ fun CloudBackupScreen(
             SettingsCard {
                 BasicComponent(
                     title = if (backing) "正在备份…" else "立即备份到坚果云",
-                    summary = if (settings.lastBackupAt > 0) settings.lastBackupResult else smallHint(settings, "按上方选择打包（含设置）"),
+                    summary = if (settings.lastBackupAt > 0) settings.lastBackupResult else smallHint(settings, "按上方选择打包"),
                     startAction = {
                         Icon(
                             imageVector = MiuixIcons.Symbol.UploadCloud.toImageVector(),
@@ -369,7 +369,7 @@ fun CloudBackupScreen(
                         if (on) {
                             AutoBackupScheduler.schedule(context, now)
                             if (!AutoBackupScheduler.canRun(now)) {
-                                showSnackbar("先在「账号」里填好坚果云账号，定时备份才会生效")
+                                showSnackbar("先填好坚果云账号，定时备份才生效")
                             } else {
                                 showSnackbar("已开启定时备份：" + AutoBackupScheduler.formatAt(
                                     AutoBackupScheduler.nextTriggerAt(now),
@@ -414,7 +414,7 @@ fun CloudBackupScreen(
             SettingsCard {
                 ArrowPreference(
                     title = "从本地文件恢复",
-                    summary = smallHint(settings, "选备份包（zip）或笔记 JSON"),
+                    summary = smallHint(settings, "选 zip 或 JSON"),
                     onClick = {
                         pickLocalBackup.launch(
                             arrayOf(
@@ -472,7 +472,7 @@ fun CloudBackupScreen(
         ) {
             Column {
                 Text(
-                    text = "合并恢复：保留本机已有笔记，只补充云端新增或更新的内容。\n覆盖恢复：用云端备份整体替换本机数据。",
+                    text = "合并：只补云端新增和更新的。\n覆盖：用云端整体替换本机。",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )

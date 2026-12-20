@@ -198,8 +198,8 @@ fun AboutScreen(nav: Navigator) {
                         // 这段是「说明」，归小字提示管（开关打开且勾了「设置里的说明」时不显示）
                         val privacyText = smallHint(
                             settings,
-                            "所有笔记都保存在本机应用私有目录，不会上传到任何第三方服务；" +
-                                "只有你主动配置坚果云备份时，数据才会通过 WebDAV 上传到你自己的账号。",
+                            "笔记只存在本机，不会上传第三方；" +
+                                "仅在你自己配置坚果云备份时上传到你的账号。",
                         )
                         if (privacyText != null) {
                             Text(

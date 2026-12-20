@@ -178,7 +178,7 @@ fun StatsScreen(nav: Navigator) {
         XunjiDialog(
             show = showClearStats,
             title = "清空统计？",
-            summary = "把「最早记录」和「已记录天数」重置为今天；笔记本身不受影响",
+            summary = "重置统计起点；笔记不受影响",
             onDismissRequest = { showClearStats = false },
         ) {
             ConfirmButtons(

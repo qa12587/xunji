@@ -2409,7 +2409,7 @@ fun EditorScreen(
                 }
                 val noFolderHint = smallHint(
                     settings,
-                    "还没有文件夹，可以到「设置 → 文件夹分组」里新建一个",
+                    "去「设置 → 文件夹分组」新建一个",
                 )
                 if (folders.isEmpty() && noFolderHint != null) {
                     Text(
@@ -2476,8 +2476,8 @@ fun EditorScreen(
         XunjiDialog(
             show = showTtsHelp,
             title = "这台手机没有语音引擎",
-            summary = "「朗读」要用系统的文字转语音服务，而本机没有可用的中文语音引擎。" +
-                "到系统设置里装一个（或启用被停用的「文字转语音」）之后就能用了。",
+            summary = "本机没有可用的中文语音引擎。「朗读」要用系统的文字转语音服务，" +
+                "去系统设置里装一个（或启用被停用的「文字转语音」）就能用了。",
             onDismissRequest = { showTtsHelp = false },
         ) {
             ConfirmButtons(

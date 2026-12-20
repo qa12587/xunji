@@ -224,7 +224,7 @@ fun TrashScreen(
                                 AppLog.info("回收站", if (on) "自动清理：已开启" else "自动清理：已关闭")
                             },
                             title = "自动清理",
-                            summary = smallHint(settings, "进回收站超过保留天数的笔记会被彻底删掉"),
+                            summary = smallHint(settings, "超过保留天数就彻底删除"),
                         )
                         if (settings.trashAutoPurge) {
                             OverlayDropdownPreference(
@@ -262,7 +262,7 @@ fun TrashScreen(
         XunjiDialog(
             show = showCustomDays,
             title = "保留天数",
-            summary = "填 1 - 3650 之间的天数；进回收站超过这些天的笔记会被彻底删掉",
+            summary = "1–3650 天；超过就彻底删除",
             onDismissRequest = { showCustomDays = false },
         ) {
             TextField(

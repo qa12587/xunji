@@ -256,7 +256,7 @@ fun LogsScreen(nav: Navigator, showSnackbar: (String) -> Unit) {
                     // 这是引导语，归小字提示管
                     val emptyText = smallHint(
                         settings,
-                        "还没有日志。操作一下（新建/删除/备份/设提醒）就会产生记录。",
+                        "还没有日志，操作一下就会有记录",
                     )
                     if (emptyText != null) {
                         Text(
@@ -456,7 +456,7 @@ fun LogsScreen(nav: Navigator, showSnackbar: (String) -> Unit) {
                             // 这条是说明，归小字提示管（按钮本身还在，不影响操作）
                             val truncText = smallHint(
                                 settings,
-                                "（内容较长，这里只显示前 6000 字；完整报告点下面「导出到 Download」）",
+                                "只显示前 6000 字；完整报告请导出",
                             )
                             if (truncText != null) {
                                 Text(

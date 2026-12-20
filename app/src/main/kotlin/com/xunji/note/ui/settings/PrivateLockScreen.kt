@@ -148,7 +148,7 @@ fun PrivateLockScreen(nav: Navigator, showSnackbar: (String) -> Unit) {
                         title = "私密空间防截屏",
                         summary = smallHint(
                             settings,
-                            "看私密笔记时禁止截图与录屏；代价是最近任务里的寻记卡片会显示为空白",
+                            "禁止截图录屏；最近任务卡片会变空白",
                         ),
                     )
                 }
@@ -219,7 +219,7 @@ fun PrivateLockScreen(nav: Navigator, showSnackbar: (String) -> Unit) {
 
             if (!hasPassword) {
                 Text(
-                    text = "提示：设置密码后，进入「私密空间」需要输入密码；密码只保存加密结果，忘了只能移除重设。",
+                    text = "密码只存加密结果，忘了只能移除重设",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
