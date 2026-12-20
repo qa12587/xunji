@@ -129,6 +129,8 @@ import com.xunji.note.ui.components.ToggleOrderItem
 import com.xunji.note.ui.components.applyOrderSubset
 import com.xunji.note.ui.components.moveWithinGroup
 import com.xunji.note.ui.components.NoteImage
+import com.xunji.note.ui.components.XunjiMenuRow
+import com.xunji.note.ui.components.XunjiPopupMenu
 import com.xunji.note.ui.nav.Navigator
 import com.xunji.note.ui.nav.Route
 import com.xunji.note.ui.noteColor
@@ -145,9 +147,6 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.DropdownItem
-import top.yukonga.miuix.kmp.basic.DropdownDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
@@ -2112,8 +2111,10 @@ fun EditorScreen(
                             }
                             Spacer(Modifier.width(8.dp))
                             // 这颗「更多」外面包一层 Box —— 它就是「笔记操作」浮层菜单的**锚点**：
-                            // miuix 的定位器读的是**父布局**在窗口里的位置，所以把菜单放进这层 Box，
-                            // 它就从右上角这颗按钮下方展开（右对齐，见 PopupPositionProvider.Align.End）。
+                            // Popup 的 alignment 是按**紧邻的父布局**算的，所以菜单必须和按钮同处一个 Box，
+                            // 它才会贴着这颗按钮弹出（右上角对齐，见下面的 XunjiPopupMenu）。
+                            // ⚠️ 别把这层 Box 去掉、或者把 Popup 提到顶栏那一层 ——
+                            // 那样菜单会按整条顶栏定位，跑到屏幕左边去。
                             Box {
                             IconButton(
                                 onClick = {
@@ -2133,112 +2134,51 @@ fun EditorScreen(
                             }
 
                             // —— 笔记操作：右上角浮层菜单 ——
-                            // 形状与位置对齐小米笔记那颗「更多」的下拉菜单：圆角卡片、贴右上角、
-                            // 从按钮下方展开，点空白处收起。
+                            // 贴在「更多」这颗按钮下面、右端对齐、点卡片外收起。
+                            // 定位交给 Compose 原生 Popup 的 alignment（相对**紧邻的父布局**，
+                            // 也就是上面那层 Box）—— 之前用 miuix 的 OverlayListPopup，
+                            // 它按「自己那个占位 Spacer 的父布局 + 宿主窗口原点」换算，实机偏左约 30dp，
+                            // 且渲染在根 Scaffold 的独立层上、入场还跑一遍裁切动画，会顿。
+                            // 详见 ui/components/XunjiPopupMenu.kt。
                             // 每行仍是「图标 + 文字（+ 小字）」—— **图标保留**；
-                            // 删除类操作按全软件惯例标红（和划词浮层那排一致）。
-                            OverlayListPopup(
+                            // 删除类操作按全软件惯例标红。
+                            XunjiPopupMenu(
                                 show = showSheet,
-                                alignment = PopupPositionProvider.Align.End,
-                                enableWindowDim = false,
                                 onDismissRequest = { showSheet = false },
-                                minWidth = 240.dp,
                             ) {
-                                ListPopupColumn {
-                                    // 内容按「笔记操作」的配置渲染（显示 / 隐藏 / 排序）。
-                                    // **互斥**：底栏正显示着的操作（含「插入」「导出」两颗分组按钮里那些）
-                                    // 不再出现在这里 —— 同一个操作只在一处。
-                                    val onBar = editorBarItemsOnBar(settings)
-                                    val menuIds = noteMenuFullOrder(settings)
-                                        .filter { it !in settings.noteMenuHidden }
-                                        .filter { it !in onBar }
-                                        // 版本历史关掉后入口也一起收起来（点进去只会看到空列表）
-                                        .filter { it != "history" || settings.revisionEnabled }
-                                    // 「取消提醒」不进配置：它只在设了提醒时才有意义，且要紧跟「设置提醒」
-                                    val rows = if (note.reminderAt > 0) {
-                                        menuIds.flatMap { id ->
-                                            if (id == "reminder") listOf(id, "unreminder") else listOf(id)
-                                        }
-                                    } else {
-                                        menuIds
+                                // 内容按「笔记操作」的配置渲染（显示 / 隐藏 / 排序）。
+                                // **互斥**：底栏正显示着的操作（含「插入」「导出」两颗分组按钮里那些）
+                                // 不再出现在这里 —— 同一个操作只在一处。
+                                val onBar = editorBarItemsOnBar(settings)
+                                val menuIds = noteMenuFullOrder(settings)
+                                    .filter { it !in settings.noteMenuHidden }
+                                    .filter { it !in onBar }
+                                    // 版本历史关掉后入口也一起收起来（点进去只会看到空列表）
+                                    .filter { it != "history" || settings.revisionEnabled }
+                                // 「取消提醒」不进配置：它只在设了提醒时才有意义，且要紧跟「设置提醒」
+                                val rows = if (note.reminderAt > 0) {
+                                    menuIds.flatMap { id ->
+                                        if (id == "reminder") listOf(id, "unreminder") else listOf(id)
                                     }
-                                    rows.forEachIndexed { index, opId ->
-                                        val danger = opId == "delete"
-                                        val ink = if (danger) {
-                                            MiuixTheme.colorScheme.error
-                                        } else {
-                                            MiuixTheme.colorScheme.onSurfaceContainer
-                                        }
-                                        DropdownImpl(
-                                            item = DropdownItem(
-                                                text = actionLabel(opId),
-                                                summary = actionSummary(opId),
-                                                icon = { m ->
-                                                    Icon(
-                                                        imageVector = actionIcon(opId),
-                                                        contentDescription = null,
-                                                        modifier = m,
-                                                        tint = ink,
-                                                    )
-                                                },
-                                            ),
-                                            optionSize = rows.size,
-                                            isSelected = false,
-                                            index = index,
-                                            dropdownColors = if (danger) {
-                                                DropdownDefaults.dropdownColors(
-                                                    contentColor = ink,
-                                                    summaryColor = ink,
-                                                )
-                                            } else {
-                                                DropdownDefaults.dropdownColors()
-                                            },
-                                            onSelectedIndexChange = {
-                                                showSheet = false
-                                                runAction(opId)
-                                            },
-                                        )
-                                    }
-                                    // —— 笔记底色 ——
-                                    // 这里是改笔记颜色的**唯一入口**，换了容器也得留着：
-                                    // 末尾单独一行七个小色块，当前色打勾（和原来那张卡片一个用法）。
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 20.dp),
-                                        thickness = 1.dp,
-                                        color = MiuixTheme.colorScheme.onSurfaceContainer.copy(alpha = 0.10f),
-                                    )
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 20.dp, vertical = 14.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        for (index in 0..6) {
-                                            val selected = note.colorIndex == index
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(26.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(noteColor(index))
-                                                    .clickable {
-                                                        repo.setColor(noteId, index)
-                                                        showSheet = false
-                                                    },
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                if (selected) {
-                                                    Icon(
-                                                        imageVector = MiuixIcons.Symbol.Ok.toImageVector(),
-                                                        contentDescription = "已选",
-                                                        modifier = Modifier.size(15.dp),
-                                                        tint = MiuixTheme.colorScheme.primary,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
+                                } else {
+                                    menuIds
                                 }
+                                rows.forEach { opId ->
+                                    XunjiMenuRow(
+                                        icon = actionIcon(opId),
+                                        title = actionLabel(opId),
+                                        summary = actionSummary(opId),
+                                        danger = opId == "delete",
+                                        onClick = {
+                                            showSheet = false
+                                            runAction(opId)
+                                        },
+                                    )
+                                }
+                                // 注：原来这里末尾还有一排「笔记底色」色块，2026-12-20 按用户要求先去掉
+                                // （「颜色背景先去掉」）。底色的**渲染**没动 —— noteColor(note.colorIndex)
+                                // 仍然给笔记卡片与编辑器整页上色，只是暂时没有改颜色的入口；
+                                // 要恢复的话在这里补一行色块，或者另找地方放入口。
                             }
                             }
                         }
