@@ -68,6 +68,7 @@ import com.xunji.note.data.AppGraph
 import com.xunji.note.ui.components.xunjiScrollEndHaptic
 import com.xunji.note.data.Note
 import com.xunji.note.data.NoteKind
+import com.xunji.note.util.NoteShare
 import com.xunji.note.ui.components.XunjiTopBarBandHost
 import com.xunji.note.ui.components.rememberBlurProgress
 import com.xunji.note.ui.components.MultiSelectBar
@@ -461,9 +462,11 @@ fun NotesScreen(
             if (selection.isNotEmpty()) {
                 val archivedAll = selection.all { id -> notes.any { it.id == id && it.archived } }
                 val pinnedAll = selection.all { id -> notes.any { it.id == id && it.pinned } }
+                val starredAll = selection.all { id -> notes.any { it.id == id && it.starred } }
                 MultiSelectBar(
                     archivedAll = archivedAll,
                     pinnedAll = pinnedAll,
+                    starredAll = starredAll,
                     // 显示哪些、什么顺序，由「设置 → 外观与主题 → 多选操作栏」决定
                     order = settings.multiSelectOrder,
                     hidden = settings.multiSelectHidden,
@@ -490,10 +493,44 @@ fun NotesScreen(
                         )
                         selection = emptySet()
                     },
+                    onStar = {
+                        selection.forEach { repo.setStarred(it, !starredAll) }
+                        showSnackbar(
+                            if (starredAll) {
+                                "已取消收藏 ${selection.size} 条"
+                            } else {
+                                "已收藏 ${selection.size} 条"
+                            },
+                        )
+                        selection = emptySet()
+                    },
                     onMove = { showMoveSheet = true },
                     onTag = {
                         tagInput = ""
                         showTagSheet = true
+                    },
+                    onShare = {
+                        // 多选分享：把选中的每条按纯文本拼成一段（多条之间用分隔线），
+                        // 走系统分享面板。和编辑器里的「分享笔记」是同一份实现（NoteShare）。
+                        val picked = notes.filter { it.id in selection }
+                        if (picked.isNotEmpty()) {
+                            val body = picked.joinToString("\n\n---\n\n") { note ->
+                                NoteShare.toPlainText(
+                                    title = note.displayTitle,
+                                    content = note.content,
+                                    todos = note.todos,
+                                    tags = note.tags,
+                                    isTodo = note.kind == NoteKind.Todo,
+                                    images = note.images.size,
+                                )
+                            }
+                            NoteShare.shareText(
+                                context,
+                                if (picked.size == 1) picked[0].displayTitle else "${picked.size} 条笔记",
+                                body,
+                            )
+                        }
+                        selection = emptySet()
                     },
                     onDelete = {
                         selection.forEach { repo.deleteNote(it) }

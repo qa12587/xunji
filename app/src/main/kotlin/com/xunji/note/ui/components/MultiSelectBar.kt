@@ -35,6 +35,9 @@ import top.yukonga.miuix.kmp.icon.symbol.ExpandLess
 import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
 import top.yukonga.miuix.kmp.icon.symbol.Lock
 import top.yukonga.miuix.kmp.icon.symbol.MoveFile
+import top.yukonga.miuix.kmp.icon.symbol.Share
+import top.yukonga.miuix.kmp.icon.symbol.Starred
+import top.yukonga.miuix.kmp.icon.symbol.Unstar
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import com.xunji.note.ui.components.LocalXunjiHaptics
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -57,8 +60,10 @@ val multiSelectItemNames: List<Pair<String, String>> = listOf(
     "delete" to "删除",
     "private" to "设为私密",
     "pin" to "置顶",
+    "star" to "收藏",
     "move" to "移动到",
     "tag" to "标签",
+    "share" to "分享",
 )
 
 /**
@@ -75,7 +80,9 @@ fun multiSelectIcon(id: String): ImageVector = when (id) {
     "delete" -> MiuixIcons.Symbol.Delete.toImageVector()
     "private" -> MiuixIcons.Symbol.Lock.toImageVector()
     "pin" -> MiuixIcons.Symbol.ExpandLess.toImageVector()
+    "star" -> MiuixIcons.Symbol.Starred.toImageVector()
     "tag" -> MiuixIcons.Symbol.Bookmark.toImageVector()
+    "share" -> MiuixIcons.Symbol.Share.toImageVector()
     else -> MiuixIcons.Symbol.MoveFile.toImageVector()
 }
 
@@ -89,11 +96,14 @@ fun multiSelectIcon(id: String): ImageVector = when (id) {
 fun MultiSelectBar(
     archivedAll: Boolean,
     pinnedAll: Boolean,
+    starredAll: Boolean,
     onArchive: () -> Unit,
     onPin: () -> Unit,
+    onStar: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
     onTag: () -> Unit,
+    onShare: () -> Unit,
     modifier: Modifier = Modifier,
     order: List<String> = multiSelectItemNames.map { it.first },
     hidden: List<String> = emptyList(),
@@ -145,6 +155,16 @@ fun MultiSelectBar(
                     onClick = onPin,
                 )
 
+                // 收藏（星标）。选中项**全是收藏**时显示「取消收藏」，否则「收藏」。
+                "star" -> BarAction(
+                    modifier = Modifier.weight(1f),
+                    icon = (
+                        if (starredAll) MiuixIcons.Symbol.Unstar else MiuixIcons.Symbol.Starred
+                        ).toImageVector(),
+                    label = if (starredAll) "取消收藏" else "收藏",
+                    onClick = onStar,
+                )
+
                 "move" -> BarAction(
                     modifier = Modifier.weight(1f),
                     icon = MiuixIcons.Symbol.MoveFile.toImageVector(),
@@ -157,6 +177,13 @@ fun MultiSelectBar(
                     icon = MiuixIcons.Symbol.Bookmark.toImageVector(),
                     label = "标签",
                     onClick = onTag,
+                )
+
+                "share" -> BarAction(
+                    modifier = Modifier.weight(1f),
+                    icon = MiuixIcons.Symbol.Share.toImageVector(),
+                    label = "分享",
+                    onClick = onShare,
                 )
             }
         }
