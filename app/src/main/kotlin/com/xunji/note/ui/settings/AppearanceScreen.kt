@@ -628,7 +628,7 @@ fun AppearanceScreen(
                         hint = "按住上下拖动排序；关掉的自动沉到底部（沉底那批不能拖，先点一下开关打开）。" +
                             "一排最多显示 5 个。" +
                             "「插入」「导出」是两颗分组按钮，点开就是小菜单；" +
-                            "关掉它们，里面的操作会回到「笔记操作」里",
+                            "关掉它们，里面的操作会回到「笔记操作」菜单里",
                     )
                     Spacer(Modifier.height(10.dp))
                 }
@@ -650,8 +650,9 @@ fun AppearanceScreen(
                         hidden = settings.noteMenuHidden,
                         onToggle = { id -> repo.updateSettings { s -> noteMenuToggle(s, id) } },
                         onMove = { id, delta -> repo.updateSettings { s -> noteMenuMove(s, id, delta) } },
-                        hint = "这里就是「笔记操作」面板里会出现的那几项；关掉的自动沉到底部。" +
-                            "摆在编辑器底栏上的按钮不在此列 —— 想挪进面板，去上面那项里把它们关掉",
+                        hint = "这里就是「笔记操作」菜单（右上角那颗「更多」点开）里会出现的那几项；" +
+                            "关掉的自动沉到底部。" +
+                            "摆在编辑器底栏上的按钮不在此列 —— 想挪进菜单，去上面那项里把它们关掉",
                     )
                     Spacer(Modifier.height(10.dp))
                 }
