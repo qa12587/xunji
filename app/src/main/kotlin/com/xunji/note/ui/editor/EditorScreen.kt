@@ -127,7 +127,8 @@ import androidx.compose.foundation.text.selection.DisableSelection
 import com.xunji.note.ui.components.XunjiTopBarBandHost
 import com.xunji.note.ui.components.rememberBlurProgress
 import com.xunji.note.ui.components.ToggleOrderItem
-import com.xunji.note.ui.components.ToggleOrderList
+import com.xunji.note.ui.components.applyOrderSubset
+import com.xunji.note.ui.components.moveWithinGroup
 import com.xunji.note.ui.components.NoteImage
 import com.xunji.note.ui.nav.Navigator
 import com.xunji.note.ui.nav.Route
@@ -2905,16 +2906,22 @@ internal fun editorBarToggle(settings: AppSettings, id: String, on: Boolean): Ap
     return settings.copy(editorBarOrder = order, editorBarHidden = hidden)
 }
 
-/** 底栏拖动排序：还没在底栏上的项，拖一下就顺手放到底栏（否则「拖不动」会被当成坏了）。 */
+/**
+ * 底栏拖动排序。
+ *
+ * 只允许在「在底栏上」的那排里换位 —— 隐藏的沉在列表底部，**不接受拖动**。
+ * （以前的做法是「拖一个没开的项就顺手把它放到低栏」，但隐藏项沉底以后那条会变得很怪：
+ * 拖一下它会先跳进上面那排，再被拖了几行的步数挤得乱走。所以改成：先点开关打开，再拖。）
+ * 另外底栏名额是按顺序取的（见 [editorBarChosen]），顺序只在「已在底栏上」的集合里换，
+ * 不会因为拖动去挤掉别人的名额。
+ */
 internal fun editorBarMove(settings: AppSettings, id: String, delta: Int): AppSettings {
     val list = editorBarChosen(settings).toMutableList()
     val index = list.indexOf(id)
-    if (index < 0) return editorBarToggle(settings, id, true)
     val target = index + delta
-    if (target in list.indices) {
-        list[index] = list[target]
-        list[target] = id
-    }
+    if (index < 0 || target !in list.indices) return settings
+    list[index] = list[target]
+    list[target] = id
     // 只把底栏那排写回，其余（没开 / 分组里的项）保持原样别丢
     return settings.copy(editorBarOrder = list + settings.editorBarOrder.filter { it !in list })
 }
@@ -2947,14 +2954,15 @@ internal fun noteMenuManageOrder(settings: AppSettings): List<String> =
 
 /** 面板拖动排序（记得把登记表里还漏的补在末尾，别拖一次就丢项）。 */
 internal fun noteMenuMove(settings: AppSettings, id: String, delta: Int): AppSettings {
-    val list = noteMenuFullOrder(settings).toMutableList()
-    val index = list.indexOf(id)
-    val target = index + delta
-    if (index >= 0 && target in list.indices) {
-        list[index] = list[target]
-        list[target] = id
-    }
-    return settings.copy(noteMenuOrder = list + editorActionIds.filter { it !in list })
+    // ⚠️ 这里算的是**列表里看得见的那几行**（noteMenuManageOrder 会滤掉已经摆在底栏上的项），
+    // 而且隐藏的沉在下面那排 —— 所以：
+    //  1. 用 moveWithinGroup 只跟同组邻居换位，拖动不会跨过那排隐藏项；
+    //  2. 写回时用 applyOrderSubset 把新顺序套回它们在完整顺序里占的那几个位置，
+    //     看不见的项原地不动（不然拖一次就会把底栏上那些的顺序挤乱）。
+    val display = noteMenuManageOrder(settings)
+    val moved = moveWithinGroup(display, settings.noteMenuHidden, id, delta)
+    val merged = applyOrderSubset(noteMenuFullOrder(settings), moved)
+    return settings.copy(noteMenuOrder = merged + editorActionIds.filter { it !in merged })
 }
 
 

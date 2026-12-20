@@ -283,9 +283,55 @@ data class ToggleOrderItem(
 )
 
 /**
+ * 「隐藏的自动沉底」：把 [ids] 重排成**显示的在前、隐藏的在后**，两组各自保持原有相对顺序。
+ *
+ * 设置页那几张「显示 / 隐藏 + 拖动排序」的列表都按这个规则渲染。
+ * 关掉的项不再夹在中间把列表撑长，一律沉到底部待着 —— 想再打开，往下翻就行。
+ */
+fun orderHiddenLast(ids: List<String>, hidden: List<String>): List<String> =
+    ids.filter { it !in hidden } + ids.filter { it in hidden }
+
+/**
+ * 在「显示的在前、隐藏的在后」这个视图里，把 [id] 往 [delta] 方向挪一格，返回新的完整顺序。
+ *
+ * **只跟同一组（都显示 / 都隐藏）的邻居换位**：隐藏的沉在底部，
+ * 拖动既不会把隐藏项拽进上面那排，也不会把显示项拖下去 —— 沉底规则永远成立。
+ * 已经在组边缘还往外拖时原样返回（不写设置，也就不会「拖不动却把顺序改乱」）。
+ */
+fun moveWithinGroup(ids: List<String>, hidden: List<String>, id: String, delta: Int): List<String> {
+    val group = if (id in hidden) ids.filter { it in hidden } else ids.filter { it !in hidden }
+    val index = group.indexOf(id)
+    val target = index + delta
+    if (index < 0 || target !in group.indices) return ids
+    val a = ids.indexOf(id)
+    val b = ids.indexOf(group[target])
+    if (a < 0 || b < 0) return ids
+    return ids.toMutableList().also { it[a] = ids[b]; it[b] = ids[a] }
+}
+
+/**
+ * 把 [reordered] 的顺序套回它在 [order] 里原本占的那几个位置（不在 [reordered] 里的项原地不动）。
+ *
+ * 给「列表里只显示一部分项」的场景用（比如「笔记操作项」会滤掉已经摆在底栏上的那些）：
+ * 拖动只在**看得见的那些行**之间换位，写回时不能把看不见的项挤跑。数目对不上就原样返回，不乱写。
+ */
+fun applyOrderSubset(order: List<String>, reordered: List<String>): List<String> {
+    val slots = order.indices.filter { order[it] in reordered }
+    if (slots.size != reordered.size) return order
+    return order.toMutableList().also { out ->
+        slots.forEachIndexed { i, slot -> out[slot] = reordered[i] }
+    }
+}
+
+/**
  * 显示 / 隐藏 + 长按拖动排序列表。
  *
- * 外观页的「底栏标签」与编辑器的「底栏按钮」共用这一套。
+ * 外观页的「底栏标签」「划词浮层按钮」「多选操作栏」等共用这一套。
+ *
+ * 两条规矩：
+ *  1. **隐藏的自动沉底** —— 关掉的项一律排在下面（见 [orderHiddenLast]）；
+ *  2. 拖动**只在本组内换位**，不跨过那排隐藏项；写回设置用配套的 [moveWithinGroup]，
+ *     于是「屏幕上换一格」和「设置里换一格」永远对得上。
  *
  * 注意：这里**没有**直接用 Miuix 的 `SwitchPreference` —— 它整行带点击/按压手势，
  * 会把长按拖动吃掉（表现为「长按能按下去，但拖不动」）。所以整行自己搭：
@@ -299,9 +345,15 @@ fun ToggleOrderList(
     onToggle: (String) -> Unit,
     onMove: (String, Int) -> Unit,
     modifier: Modifier = Modifier,
-    hint: String = "按住上下拖动排序",
+    hint: String = "按住上下拖动排序；隐藏的自动沉到底部",
 ) {
-    val itemsState = rememberUpdatedState(items)
+    // 「隐藏的自动沉底」：上面一段是显示中的，下面一段是关掉的（两组各自保持原顺序）。
+    // 屏幕上第几行，就是下面 itemsState 的第几项 —— 拖动时的行号换算全部按这份顺序来。
+    val byId = items.associateBy { it.id }
+    val displayItems = orderHiddenLast(items.map { it.id }, hidden).mapNotNull { byId[it] }
+    // 两组在屏幕上各占一段连续区间，拖动时拿它当边界（不许跨过那排隐藏项）
+    val shownCount = displayItems.count { it.id !in hidden }
+    val itemsState = rememberUpdatedState(displayItems)
     val onMoveState = rememberUpdatedState(onMove)
     // 拖动与切换的触感：拖动开始 / 换行 / 落定三段，与 Pexiov 的底栏拖动手感同一套
     val haptics = LocalXunjiHaptics.current
@@ -329,7 +381,7 @@ fun ToggleOrderList(
             )
         }
         SettingsCard {
-            items.forEachIndexed { index, item ->
+            displayItems.forEachIndexed { index, item ->
                 key(item.id) {
                 val shown = item.id !in hidden
                 val dragging = draggingId == item.id
@@ -444,12 +496,17 @@ fun ToggleOrderList(
                                             val dy = event.rawY - lastDragRawY
                                             lastDragRawY = event.rawY
                                             val last = itemsState.value.lastIndex
-                                            // 限制在列表范围内（卡片是裁切的，别让行飞出卡片）
-                                            val min = -start * h
-                                            val max = (last - start) * h
+                                            // 「隐藏的自动沉底」之后，屏幕上分两段：上面显示、下面隐藏。
+                                            // 拖动只在**本段内**换位（隐藏项拽不进上面那排），
+                                            // 所以边界取本段的头尾，而不是整张列表的头尾。
+                                            val inShownSeg = start < shownCount
+                                            val segStart = if (inShownSeg) 0 else shownCount
+                                            val segEnd = if (inShownSeg) (shownCount - 1).coerceIn(0, last) else last
+                                            val min = -(start - segStart) * h
+                                            val max = (segEnd - start) * h
                                             dragOffset = (dragOffset + dy).coerceIn(min, max)
                                             val nextTarget =
-                                                (start + (dragOffset / h).roundToInt()).coerceIn(0, last)
+                                                (start + (dragOffset / h).roundToInt()).coerceIn(segStart, segEnd)
                                             // 每换一行给一次刻度感（换行才振，同一行内移动不刷手感）
                                             if (nextTarget != dragTargetIndex) haptics.step()
                                             dragTargetIndex = nextTarget

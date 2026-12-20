@@ -48,6 +48,7 @@ import com.xunji.note.ui.components.SettingsCard
 import com.xunji.note.ui.components.ThemePreviewCard
 import com.xunji.note.ui.components.ToggleOrderItem
 import com.xunji.note.ui.components.ToggleOrderList
+import com.xunji.note.ui.components.moveWithinGroup
 import com.xunji.note.ui.components.barFullOrder
 import com.xunji.note.ui.components.multiSelectItemNames
 import com.xunji.note.ui.components.multiSelectIcon
@@ -200,27 +201,28 @@ fun AppearanceScreen(
 
     val moveSelectionBarItem: (String, Int) -> Unit = { id, delta ->
         repo.updateSettings { s ->
-            val list = selectionBarFullOrder(s).toMutableList()
-            val index = list.indexOf(id)
-            val target = index + delta
-            if (index >= 0 && target in list.indices) {
-                list[index] = list[target]
-                list[target] = id
-            }
-            s.copy(selectionBarOrder = list)
+            // 隐藏的沉在下面那排，所以只在**本组内**换位（见 moveWithinGroup）
+            s.copy(
+                selectionBarOrder = moveWithinGroup(
+                    ids = selectionBarFullOrder(s),
+                    hidden = s.selectionBarHidden,
+                    id = id,
+                    delta = delta,
+                ),
+            )
         }
     }
 
     val moveMultiSelectItem: (String, Int) -> Unit = { id, delta ->
         repo.updateSettings { s ->
-            val list = multiSelectFullOrder(s.multiSelectOrder).toMutableList()
-            val index = list.indexOf(id)
-            val target = index + delta
-            if (index >= 0 && target in list.indices) {
-                list[index] = list[target]
-                list[target] = id
-            }
-            s.copy(multiSelectOrder = list)
+            s.copy(
+                multiSelectOrder = moveWithinGroup(
+                    ids = multiSelectFullOrder(s.multiSelectOrder),
+                    hidden = s.multiSelectHidden,
+                    id = id,
+                    delta = delta,
+                ),
+            )
         }
     }
 
@@ -230,14 +232,14 @@ fun AppearanceScreen(
             // 后者是「上次保存的顺序」，里面没有后来新增的标签（tags）——
             // 拿它去找索引会得到 -1，于是新标签怎么拖都不动。
             // 用完整顺序算完再整份写回，老数据也就顺手补齐了。
-            val list = barFullOrder(s.navBarOrder).toMutableList()
-            val index = list.indexOf(id)
-            val target = index + delta
-            if (index >= 0 && target in list.indices) {
-                list[index] = list[target]
-                list[target] = id
-            }
-            s.copy(navBarOrder = list)
+            s.copy(
+                navBarOrder = moveWithinGroup(
+                    ids = barFullOrder(s.navBarOrder),
+                    hidden = s.navBarHidden,
+                    id = id,
+                    delta = delta,
+                ),
+            )
         }
     }
 
@@ -623,7 +625,8 @@ fun AppearanceScreen(
                         onMove = { id, delta ->
                             repo.updateSettings { s -> editorBarMove(s, id, delta) }
                         },
-                        hint = "按住上下拖动排序；一排最多显示 5 个。" +
+                        hint = "按住上下拖动排序；关掉的自动沉到底部（沉底那批不能拖，先点一下开关打开）。" +
+                            "一排最多显示 5 个。" +
                             "「插入」「导出」是两颗分组按钮，点开就是小菜单；" +
                             "关掉它们，里面的操作会回到「笔记操作」里",
                     )
@@ -647,7 +650,7 @@ fun AppearanceScreen(
                         hidden = settings.noteMenuHidden,
                         onToggle = { id -> repo.updateSettings { s -> noteMenuToggle(s, id) } },
                         onMove = { id, delta -> repo.updateSettings { s -> noteMenuMove(s, id, delta) } },
-                        hint = "这里就是「笔记操作」面板里会出现的那几项。" +
+                        hint = "这里就是「笔记操作」面板里会出现的那几项；关掉的自动沉到底部。" +
                             "摆在编辑器底栏上的按钮不在此列 —— 想挪进面板，去上面那项里把它们关掉",
                     )
                     Spacer(Modifier.height(10.dp))
@@ -725,7 +728,7 @@ fun AppearanceScreen(
                     hidden = settings.selectionBarHidden,
                     onToggle = toggleSelectionBarItem,
                     onMove = moveSelectionBarItem,
-                    hint = "按住上下拖动排序；全部藏起来时回落成默认那排",
+                    hint = "按住上下拖动排序；关掉的自动沉到底部；全部藏起来时回落成默认那排",
                 )
                 Spacer(Modifier.height(10.dp))
             }
