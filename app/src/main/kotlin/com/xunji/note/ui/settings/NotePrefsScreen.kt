@@ -143,22 +143,10 @@ fun NotePrefsScreen(nav: Navigator, showSnackbar: (String) -> Unit) {
                         )
                     },
                 )
-                SwitchPreference(
-                    checked = settings.selectionBarFollowSelection,
-                    onCheckedChange = { on ->
-                        repo.updateSettings { s -> s.copy(selectionBarFollowSelection = on) }
-                        AppLog.info("编辑", if (on) "划词浮层：跟随选区" else "划词浮层：贴屏幕底")
-                    },
-                    title = "划词浮层跟随选区",
-                    summary = smallHint(
-                        settings,
-                        if (settings.selectionBarFollowSelection) {
-                            "浮在选中那段文字的上方"
-                        } else {
-                            "关掉则贴屏幕底部"
-                        },
-                    ),
-                )
+                // 注：原来这里有个「划词浮层跟随选区」开关（开=跟随选区 / 关=贴屏幕底）。
+                // 2026-12-20 起划词浮层改成了**小米那种竖向菜单**（只能弹在选区旁，「贴底」这个档
+                // 不再存在），开关已无意义 → 下线。
+                // AppSettings.selectionBarFollowSelection 字段保留（反序列化要它），只是不再被读。
                 SwitchPreference(
                     checked = settings.markdownRendering,
                     onCheckedChange = { on ->

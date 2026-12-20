@@ -153,6 +153,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
@@ -1903,7 +1904,8 @@ fun EditorScreen(
                 // 跟随档：算出「选中那段文字顶部」在内容里的坐标，绘制期再减去滚动差值 →
                 //   滚动时浮层跟着选区一起走（不能用 Popup：它挂在窗口上，
                 //   滚动正文时那条浮层会原地不动）。
-                val followSelection = settings.selectionBarFollowSelection
+                // 竖向菜单固定**弹在选区旁**（对照小米）：不再有「贴底」这一档，
+                // 所以 settings.selectionBarFollowSelection 已退役（设置页那一项也下线了）。
                 // 选区在**正文框内部**的上下边（这两个值不随滚动变化）
                 val selTopInField = remember(selStart, selEnd, bodyTextLayout.value) {
                     val layout = bodyTextLayout.value
@@ -1924,11 +1926,11 @@ fun EditorScreen(
                     }
                 }
                 // 浮层自身高度、页高、可放范围（都换成 px，避免 dp/px 混算）
-                // 用浮层自己的高度（比主底栏小一号），否则「上方放不下就翻到下方」会算错
-                val barHeightPx = with(LocalDensity.current) { XunjiBar.selectionHeight.toPx() }
+                // 卡片是竖向的、高度不定 ⇒ 用**最大高度**去算边界，宁可保守也别算出屏。
+                val barHeightPx = with(LocalDensity.current) { SELECTION_MENU_MAX_H.toPx() }
                 val marginPx = with(LocalDensity.current) { 8.dp.toPx() }
                 val statusBarPx = padding.calculateTopPadding().value * LocalDensity.current.density
-                Row(
+                Column(
                     modifier = Modifier
                         // ⚠️ 浮层的落点只在这里决定，**align 必须跟着分支走**：
                         //    Box 的子项只认一个 alignment（parentData），把 align(TopStart) 写在外面、
@@ -1936,18 +1938,17 @@ fun EditorScreen(
                         //    贴底档的浮层被钉在屏幕最顶上（2026-12-19 实测：面板正好落在 y=0..194px，
                         //    高 195px = 60dp、左右各 6dp，就是这一条）。别再拆成「外面一个 + 里面一个」。
                         .then(
-                            if (followSelection && selTopInField != null && pageHeightPx > 0f) {
-                                // 跟随选区：贴顶当基准，再按选区位置偏移
+                            if (selTopInField != null && pageHeightPx > 0f) {
+                                // 弹在选区旁：**右对齐**（对照小米那张卡片的位置），纵向跟着选区走。
                                 Modifier
-                                    .align(Alignment.TopStart)
+                                    .align(Alignment.TopEnd)
                                     .offset {
-                                    // 选区在**页内**的上下边：窗口坐标相减
                                     val topY = fieldTopInWindow + selTopInField - pageTopInWindow
                                     val bottomY = fieldTopInWindow + (selBottomInField ?: selTopInField) -
                                         pageTopInWindow
                                     val minY = statusBarPx + marginPx
                                     val maxY = (pageHeightPx - barHeightPx - marginPx).coerceAtLeast(minY)
-                                    // 优先放在选区上方；上方塞不下就翻到选区下方（避免压住状态栏或超出屏）
+                                    // 优先放在选区**上方**；上方塞不下就翻到下方（别压状态栏、别出屏）
                                     val y = if (topY - barHeightPx - marginPx >= minY) {
                                         topY - barHeightPx - marginPx
                                     } else {
@@ -1956,37 +1957,27 @@ fun EditorScreen(
                                     IntOffset(0, y.roundToInt())
                                 }
                             } else {
-                                Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .imePadding()
-                                    .navigationBarsPadding()
-                                    .padding(bottom = 12.dp)
+                                // 拿不到布局时的兜底：贴右侧、靠上一点
+                                Modifier.align(Alignment.TopEnd).padding(top = 120.dp)
                             },
                         )
-                        .padding(horizontal = 6.dp)
-                        // 材质跟主底栏走；尺寸走「划词浮层小一号」那套（见 XunjiBar）——
-                        // 它飘在正文上方，按主底栏 60dp 做出来会宽到占屏 94%，太占地方。
-                        .height(XunjiBar.selectionHeight)
-                        .xunjiBarSurface(bodyBackdrop, corner = XunjiBar.selectionCorner),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(end = 12.dp)
+                        // 竖向卡片：固定宽度、纯文字、超高就内部竖滚
+                        // （材质跟主底栏走；圆角沿用划词浮层那套）
+                        .width(SELECTION_MENU_W)
+                        .heightIn(max = SELECTION_MENU_MAX_H)
+                        .verticalScroll(rememberScrollState())
+                        .xunjiBarSurface(bodyBackdrop, corner = XunjiBar.selectionCorner)
+                        .padding(vertical = 6.dp),
                 ) {
-                    // 「返回」**固定在左端、不参与滚动**：
-                    // 格式排有十几颗按钮，要退出得一路滑到最右 —— 太别扭。
+                    // 「返回」放**最上面**（对照小米那张卡片：最上面就是一条 ←）
                     if (formatMode) {
-                        SelectionBarButton(
-                            id = "back",
-                            speaking = speaking,
-                            textOnly = true,
-                            onClick = { formatMode = false },
+                        SelectionMenuItem(id = "back", onClick = { formatMode = false })
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            thickness = 1.dp,
+                            color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f),
                         )
-                        Spacer(Modifier.width(4.dp))
-                    }
-                    // 格式排一行放不下 —— 套一层可横向滚动的 Row
-                    // （主排只有几颗，滚不动也看不出区别）
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
                     // 「格式」那一排是临时换出来的（点返回就收），不参与显示隐藏配置；
                     // 主排按设置里的顺序与隐藏项渲染，全被藏了则回落到默认那排。
                     val barIds = if (formatMode) {
@@ -1997,10 +1988,9 @@ fun EditorScreen(
                             .ifEmpty { selectionBarIds }
                     }
                     barIds.forEach { barId ->
-                        SelectionBarButton(
+                        SelectionMenuItem(
                             id = barId,
                             speaking = speaking,
-                            textOnly = formatMode,
                             onClick = {
                                 // —— 连点防抖 ——
                                 // 划词浮层的按钮大多「执行一次就有副作用」：待办会新建一张清单、
@@ -2013,7 +2003,7 @@ fun EditorScreen(
                                         "忽略连点（${selectionBarLabel(barId)}，距上次 " +
                                             "${now - lastBarActionAt}ms）",
                                     )
-                                    return@SelectionBarButton
+                                    return@SelectionMenuItem
                                 }
                                 lastBarActionAt = now
 
@@ -3316,6 +3306,12 @@ internal fun noteMenuMove(settings: AppSettings, id: String, delta: Int): AppSet
 internal val selectionBarIds =
     listOf("copy", "cut", "paste", "selectAll", "format", "excerpt", "todo", "speak", "share", "delete")
 
+/** 划词菜单（竖向卡片）的宽度：对照小米那张，约 136dp。 */
+private val SELECTION_MENU_W = 136.dp
+
+/** 划词菜单的最大高度：超过就在卡片内部竖着滚（不把整张菜单撑出屏）。 */
+private val SELECTION_MENU_MAX_H = 300.dp
+
 // 「格式」排：纯文字（正文是纯文本，格式就是往文字里写 Markdown 标记）
 /** 「段落样式」5 档（对照 memo-notes：标题 / 小标题 / 副标题 / 正文 / 等宽）。 */
 private val paragraphStyleLabels = listOf("正文", "标题", "小标题", "副标题", "等宽")
@@ -3342,59 +3338,45 @@ internal fun selectionBarFullOrder(settings: AppSettings): List<String> =
         selectionBarIds.filter { it !in settings.selectionBarOrder }
 
 @Composable
-private fun SelectionBarButton(
+private fun SelectionMenuItem(
     id: String,
-    speaking: Boolean,
     onClick: () -> Unit,
-    /**
-     * 「格式」那一排专用：**纯文字、宽度按内容自适应**。
-     *
-     * 主排是「图标 + 两字小标签」，按固定 32dp 排得整齐；
-     * 但格式排是纯文字、而且有「下划线」「选择框」这种三字标签 ——
-     * 套 32dp 就会**折行**成「下/划线」，整排变成两行高（用户截图反馈）。
-     * 所以格式排改成本模式：宽度随文字走（左右各 10dp 内边距）、单行不换行。
-     */
-    textOnly: Boolean = false,
+    /** 是否正在朗读（保留参数：只有「朗读」项语义上需要它）。 */
+    @Suppress("UNUSED_PARAMETER") speaking: Boolean = false,
 ) {
     val haptics = LocalXunjiHaptics.current
-    // 删除那颗用警示色，别跟旁边几颗长得一样
-    val tint = if (id == "delete") MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurface
-    val icon = selectionBarIcon(id, speaking)
-    Column(
+    // 删除那一项用警示色，别跟旁边几项长得一样
+    val tint =
+        if (id == "delete") MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurface
+    Row(
         modifier = Modifier
-            .then(
-                if (textOnly) {
-                    // 不设宽：由文字撑开（padding 放在 clickable 之后 = 内边距，点击区含它）
-                    Modifier.height(38.dp).clip(RoundedCornerShape(10.dp)).clickable {
-                        haptics.tap(); onClick()
-                    }.padding(horizontal = 11.dp)
-                } else {
-                    Modifier.width(XunjiBar.selectionButtonWidth).height(38.dp)
-                        .clip(RoundedCornerShape(10.dp)).clickable {
-                            haptics.tap(); onClick()
-                        }
-                },
-            ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable {
+                haptics.tap()
+                onClick()
+            }
+            .padding(horizontal = 18.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null && !textOnly) {
+        // 「返回」用一条 ←（对照小米那张卡片最上面那行就是 ←）；
+        // 其余各项**纯文字、无图标** —— 小米就是这样。
+        if (id == "back") {
             Icon(
-                imageVector = icon,
-                contentDescription = selectionBarLabel(id),
-                modifier = Modifier.size(17.dp),
+                imageVector = MiuixIcons.Symbol.Back.toImageVector(),
+                contentDescription = "返回",
+                modifier = Modifier.size(18.dp),
                 tint = tint,
             )
-            Spacer(Modifier.height(1.dp))
+        } else {
+            Text(
+                text = selectionBarLabel(id),
+                style = MiuixTheme.textStyles.main.copy(fontSize = 16.sp),
+                color = tint,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
-        Text(
-            text = selectionBarLabel(id),
-            style = MiuixTheme.textStyles.footnote1.copy(fontSize = if (textOnly || icon == null) 12.sp else 9.sp),
-            color = tint,
-            // 关键：单行不换行，宁可让它宽一点
-            maxLines = 1,
-            softWrap = false,
-        )
     }
 }
 

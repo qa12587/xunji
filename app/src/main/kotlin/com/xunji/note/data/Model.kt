@@ -239,9 +239,10 @@ data class AppSettings(
      * 以后每次改默认值，就把这个号 +1，并在 [NoteRepository.migrateSettings] 里补一段。
      */
     val settingsSchema: Int = 0,
-    // 划词浮层的位置：false = 贴屏幕底部（默认，跟一加笔记一样），
-    // true = 浮在选中那段文字的上方（跟着选区走）
-    val selectionBarFollowSelection: Boolean = false,
+    // 【已废弃】划词浮层的位置开关（false = 贴屏幕底 / true = 跟随选区）。
+    // 2026-12-20 划词浮层改成**小米那种竖向菜单**后，「贴底」档不再存在 —— 菜单只能弹在选区旁，
+    // 这个开关已无意义。**字段保留**（老存档里存着它，删了会反序列化失败），只是不再被读。
+    val selectionBarFollowSelection: Boolean = true,
     // 正文的 Markdown 渲染：把 `**粗**`、`## 标题`、`- 列表` 这些标记「画」成样式。
     // 正文本身仍然是纯文本（Markdown 导出/导入、查找替换都不受影响），只影响观感。
     val markdownRendering: Boolean = true,
