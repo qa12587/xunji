@@ -78,7 +78,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
@@ -195,6 +198,9 @@ import com.xunji.note.ui.components.XunjiBottomSheet
 import com.xunji.note.ui.components.XunjiDialog
 import com.xunji.note.util.AudioRecorder
 import com.xunji.note.util.TableAlign
+import com.xunji.note.util.TableRowSpan
+import com.xunji.note.util.tableMarkOffsets
+import com.xunji.note.util.tableRowSpans
 import com.xunji.note.util.allTableRanges
 import com.xunji.note.util.defaultTable
 import com.xunji.note.util.findTableAt
@@ -558,6 +564,9 @@ fun EditorScreen(
     //  · 用来把它们画成主题色 + 下划线（照着链接的样子画，让人知道可以点）
     //  · 点中链接时直接在外部打开（不消费事件，光标定位照常工作）
     val linkRanges = remember(content) { httpLinkRanges(content) }
+    // 表格渲染：把标记藏掉的偏移集合 + 画网格用的行信息（都是内容的纯函数，remember 住）
+    val tableMarks = remember(content) { tableMarkOffsets(content) }
+    val tableSpans = remember(content) { tableRowSpans(content) }
     // 正文里所有表格的区间：点它任意一处就进表格编辑器（对齐 memo-notes 的「点按表格卡片」）
     val tableRanges = remember(content) { allTableRanges(content) }
     /** 点正文某处：落在表格里就开编辑器。返回是否命中。 */
@@ -1301,6 +1310,7 @@ fun EditorScreen(
                                     activeColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.45f),
                                     linkRanges = linkRanges,
                                     linkColor = MiuixTheme.colorScheme.primary,
+                                    tableMarks = tableMarks,
                                     markdown = markdownRendering,
                                     markerColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.55f),
                                     quoteColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -1314,6 +1324,22 @@ fun EditorScreen(
                             cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
                             decorationBox = { inner ->
                                 Box {
+                                    // 表格网格（画在文字**下面**）：
+                                    // 颜色必须在组合期取好 —— Canvas 的 lambda 是绘制作用域，读不了 CompositionLocal。
+                                    if (tableSpans.isNotEmpty()) {
+                                        val gridLine = MiuixTheme.colorScheme.outline.copy(alpha = 0.75f)
+                                        val gridHead = MiuixTheme.colorScheme.surfaceContainerHigh
+                                        val stroke = with(LocalDensity.current) { 1.dp.toPx() }
+                                        Canvas(modifier = Modifier.matchParentSize()) {
+                                            drawTableGrid(
+                                                blocks = tableSpans,
+                                                layout = bodyTextLayout.value,
+                                                headerFill = gridHead,
+                                                lineColor = gridLine,
+                                                strokePx = stroke,
+                                            )
+                                        }
+                                    }
                                     inner()
                                     if (content.isEmpty()) {
                                         Text(
@@ -3281,12 +3307,34 @@ private class MatchHighlightTransformation(
     private val quoteColor: Color = Color.Unspecified,
     private val dimColor: Color = Color.Unspecified,
     private val baseFontSizeSp: Float = 16f,
+    /**
+     * 表格里那些「只是标记」的字符偏移（`|` 与分隔行的 `-`/`:`）。
+     * 渲染时**等长换成空格**：屏幕上不再出现 `|`、`---`，而文本长度不变，
+     * 所以 [OffsetMapping.Identity] 依旧成立 —— 光标 / 选区 / 查找 / 点表格都不用做偏移映射。
+     */
+    private val tableMarks: Set<Int> = emptySet(),
 ) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
-        if (ranges.isEmpty() && linkRanges.isEmpty() && !markdown) {
+        if (ranges.isEmpty() && linkRanges.isEmpty() && !markdown && tableMarks.isEmpty()) {
             return TransformedText(text, OffsetMapping.Identity)
         }
-        val builder = AnnotatedString.Builder(text)
+        // 有表格标记时要**重建** AnnotatedString（逐段 append，标记段换成等长空格）；
+        // 没有就沿用原来的 Builder(text)（保住 text 自带的 span）。
+        val builder = if (tableMarks.isEmpty()) {
+            AnnotatedString.Builder(text)
+        } else {
+            AnnotatedString.Builder().also { b ->
+                val raw = text.text
+                var i = 0
+                while (i < raw.length) {
+                    val marked = i in tableMarks
+                    var j = i
+                    while (j < raw.length && ((j in tableMarks) == marked)) j++
+                    if (marked) b.append(" ".repeat(j - i)) else b.append(raw.substring(i, j))
+                    i = j
+                }
+            }
+        }
         // Markdown 先铺（在最底层），链接与查找高亮后加 —— 后加的样式会盖住底层的同属性
         if (markdown) {
             applyMarkdownStyles(
@@ -3319,6 +3367,74 @@ private class MatchHighlightTransformation(
             }
         }
         return TransformedText(builder.toAnnotatedString(), OffsetMapping.Identity)
+    }
+}
+
+/**
+ * 把正文里的表格画成「一张真表格」的观感：表头灰底 + 网格线。
+ *
+ * 坐标全部取自 [layout]（正文那次文本布局的结果），所以**永远和文字严格对齐** ——
+ * 中文在等宽字体里会走 fallback，自己按字号算字宽必错，这里不自己算。
+ *
+ * 局限（这套方案的天花板，先写下来免得以后误判）：
+ * 列宽由每行文字长度决定，所以各行的竖线位置**可能不齐**。这是「表格 = 正文 Markdown 文本」
+ * 的固有结果。要做到参考实现（memo-notes）那种铁板一块的规整网格，得把表格从文本流里
+ * 拿出来当 ReplacementSpan 自绘 —— 代价是光标连贯性、选区、查找、撤销全都要重做，
+ * 对一个「一个 BasicTextField 装全文」的纯文本编辑器来说不划算。
+ */
+private fun DrawScope.drawTableGrid(
+    blocks: List<List<TableRowSpan>>,
+    layout: TextLayoutResult?,
+    headerFill: Color,
+    lineColor: Color,
+    strokePx: Float,
+) {
+    if (layout == null || blocks.isEmpty()) return
+    val textLen = layout.layoutInput.text.length
+    fun yTop(span: TableRowSpan): Float =
+        layout.getLineTop(layout.getLineForOffset(span.start.coerceIn(0, textLen)))
+    fun yBottom(span: TableRowSpan): Float =
+        layout.getLineBottom(layout.getLineForOffset(span.start.coerceIn(0, textLen)))
+    fun xOf(offset: Int): Float =
+        layout.getBoundingBox(offset.coerceIn(0, textLen)).left
+
+    blocks.forEach { block ->
+        if (block.isEmpty()) return@forEach
+        val pipes = block.flatMap { it.pipes }
+        if (pipes.isEmpty()) return@forEach
+        val left = xOf(pipes.min())
+        val right = xOf(pipes.max())
+        if (right <= left) return@forEach
+
+        // ① 表头灰底：第一行 +（紧跟其后的话）那条分隔行，连成一块
+        val headRows = if (block.size > 1 && block[1].isDivider) 2 else 1
+        for (i in 0 until headRows.coerceAtMost(block.size)) {
+            val span = block[i]
+            val top = yTop(span)
+            drawRect(
+                color = headerFill,
+                topLeft = Offset(left, top),
+                size = Size(right - left, (yBottom(span) - top).coerceAtLeast(0f)),
+            )
+        }
+
+        // ② 竖线：**逐行**用该行自己的 `|` 位置画（各行列宽可能不同）
+        block.forEach { span ->
+            val top = yTop(span)
+            val bottom = yBottom(span)
+            span.pipes.forEach { p ->
+                val x = xOf(p)
+                drawLine(lineColor, Offset(x, top), Offset(x, bottom), strokeWidth = strokePx)
+            }
+        }
+
+        // ③ 横线：每行的上边 + 最后补一条底边
+        block.forEach { span ->
+            val y = yTop(span)
+            drawLine(lineColor, Offset(left, y), Offset(right, y), strokeWidth = strokePx)
+        }
+        val bottomY = yBottom(block.last())
+        drawLine(lineColor, Offset(left, bottomY), Offset(right, bottomY), strokeWidth = strokePx)
     }
 }
 
@@ -3757,11 +3873,11 @@ internal fun applyMarkdownStyles(
             // 让它在正文里"看起来像一块表"，但不动布局（见下方说明）
             if (line.trimStart().startsWith("|")) {
                 val trimOffset = line.indexOf('|')
+                // 表格行：仍然用等宽字体（列才对得齐），但**不再铺淡底** ——
+                // 底色与网格线交给正文里那层 Canvas 画（见 drawTableGrid），
+                // 画出来才像一张「真表格」，而不是一段加底的文字。
                 builder.addStyle(
-                    SpanStyle(
-                        fontFamily = FontFamily.Monospace,
-                        background = markerColor.copy(alpha = 0.08f),
-                    ),
+                    SpanStyle(fontFamily = FontFamily.Monospace),
                     lineStart + trimOffset,
                     lineEnd,
                 )

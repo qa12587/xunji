@@ -68,6 +68,80 @@ private fun splitCells(line: String): List<String> {
     return s.split('|').map { it.trim().replace(ESCAPED_PIPE, '|') }
 }
 
+
+/** 表格的一行（渲染用）：起止、是否分隔行、该行所有 `|` 的全局偏移。 */
+class TableRowSpan(
+    val start: Int,
+    val end: Int,
+    /** 是不是 `| --- |` 那条分隔行（它不参与数据，只承载对齐信息）。 */
+    val isDivider: Boolean,
+    /** 这一行里每个 `|` 的全局偏移（升序）。 */
+    val pipes: List<Int>,
+)
+
+/**
+ * 表格里那些「只是标记、不该让人看见」的字符位置：`|` 本身，以及分隔行里的 `-` 和 `:`。
+ *
+ * 渲染时把它们**等长替换成空格**（一个字符换一个空格）—— 于是
+ * ① 屏幕上不再出现 `|` 和 `---`；② 文本长度不变，`OffsetMapping.Identity` 仍然成立，
+ * 光标 / 选区 / 查找高亮 / 点表格定位全都不需要任何偏移映射。
+ *
+ * ⚠️ 只处理「表格行里的」竖线：普通段落里手打的 `|` 不动（不然会被莫名其妙吃掉）。
+ */
+fun tableMarkOffsets(text: String): Set<Int> {
+    if (!text.contains('|')) return emptySet()
+    val out = mutableSetOf<Int>()
+    var p = 0
+    while (true) {
+        val nl = text.indexOf('\n', p)
+        val le = if (nl < 0) text.length else nl
+        val line = if (le > p) text.substring(p, le) else ""
+        val trimmed = line.trim()
+        val isTable = trimmed.length >= 2 && trimmed.startsWith("|") && trimmed.count { it == '|' } >= 2
+        if (isTable) {
+            val divider = isDividerLine(line)
+            line.forEachIndexed { i, c ->
+                if (c == '|' || (divider && (c == '-' || c == ':'))) out += p + i
+            }
+        }
+        if (nl < 0) break
+        p = nl + 1
+    }
+    return out
+}
+
+/**
+ * 全文的表格行，**按表分组**：外层每项是一张表，内层是它的各行。
+ *
+ * 给正文里画网格线用 —— 相邻的 `|` 行算一张表，遇到空行/普通段就断开。
+ */
+fun tableRowSpans(text: String): List<List<TableRowSpan>> {
+    if (!text.contains('|')) return emptyList()
+    val out = mutableListOf<MutableList<TableRowSpan>>()
+    var cur: MutableList<TableRowSpan>? = null
+    var p = 0
+    while (true) {
+        val nl = text.indexOf('\n', p)
+        val le = if (nl < 0) text.length else nl
+        val line = if (le > p) text.substring(p, le) else ""
+        val trimmed = line.trim()
+        val isTable = trimmed.length >= 2 && trimmed.startsWith("|") && trimmed.count { it == '|' } >= 2
+        if (isTable) {
+            val list = cur ?: mutableListOf<TableRowSpan>().also {
+                cur = it
+                out += it
+            }
+            val pipes = line.indices.filter { line[it] == '|' }.map { p + it }
+            list.add(TableRowSpan(p, le, isDividerLine(line), pipes))
+        } else {
+            cur = null
+        }
+        if (nl < 0) break
+        p = nl + 1
+    }
+    return out.map { it.toList() }
+}
+
 /**
  * 找出 [offset] 所在的那张表。
  *
