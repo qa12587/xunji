@@ -334,7 +334,8 @@ private fun TablePill(
                 haptics.tap()
                 onClick()
             }
-            .padding(horizontal = 18.dp),
+            // 左右内距 18 → 13dp：用户要求「按钮短点」
+            .padding(horizontal = 13.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

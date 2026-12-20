@@ -5,6 +5,7 @@ import top.yukonga.miuix.kmp.squircle.squircleBackground
 import android.view.MotionEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -371,6 +372,59 @@ fun ToggleOrderList(
     // 行高拿不到时的兜底（正常一行的实测高度约 50dp）
     val fallbackRowHeightPx = with(LocalDensity.current) { 50.dp.toPx() }
 
+    // —— 拖动三段：开始 / 移动 / 松手 ——
+    // 抽成函数是因为有两处入口（右侧握把 + 整行长按），必须共用同一份逻辑，
+    // 否则早晚会走偏（改了一处忘了另一处）。
+
+    /** 开始拖：记下起始行，把这行标记成「跟手中」。 */
+    fun beginDrag(id: String, how: String) {
+        haptics.dragStart()
+        val idx = itemsState.value.indexOfFirst { it.id == id }
+        AppLog.debug("拖动", "开始拖（$how）第 ${idx + 1} 行")
+        if (idx >= 0) {
+            dragStartIndex = idx
+            dragTargetIndex = idx
+            dragOffset = 0f
+            draggingId = id
+        }
+    }
+
+    /** 拖动中：[dy] 是本次位移（px）。换算成目标行号，并**限制在本段内**（沉底那批不跨段）。 */
+    fun advanceDrag(dy: Float) {
+        val start = dragStartIndex
+        if (start < 0) return
+        val h = if (rowHeightPx > 0f) rowHeightPx else fallbackRowHeightPx
+        val last = itemsState.value.lastIndex
+        // 「隐藏的自动沉底」之后屏幕分两段：上面显示、下面隐藏。拖动只在本段内换位。
+        val inShownSeg = start < shownCount
+        val segStart = if (inShownSeg) 0 else shownCount
+        val segEnd = if (inShownSeg) (shownCount - 1).coerceIn(0, last) else last
+        dragOffset = (dragOffset + dy).coerceIn(
+            -(start - segStart) * h,
+            (segEnd - start) * h,
+        )
+        val next = (start + (dragOffset / h).roundToInt()).coerceIn(segStart, segEnd)
+        if (next != dragTargetIndex) haptics.step()
+        dragTargetIndex = next
+    }
+
+    /** 松手：把「屏幕上的格数差」换算成一串上/下移，交给 onMove 写回设置。 */
+    fun endDrag(id: String, label: String) {
+        haptics.dragEnd()
+        val start = dragStartIndex
+        val target = dragTargetIndex
+        AppLog.debug("拖动", "松手 ${label}：${start + 1} → ${target + 1}")
+        draggingId = null
+        dragOffset = 0f
+        dragStartIndex = -1
+        dragTargetIndex = -1
+        lastDragEndAt = System.currentTimeMillis()
+        if (start >= 0 && target >= 0 && target != start) {
+            val step = if (target > start) 1 else -1
+            repeat(abs(target - start)) { onMoveState.value(id, step) }
+        }
+    }
+
     Column(modifier = modifier.fillMaxWidth()) {
         if (hint.isNotBlank() && !LocalSmallTextPolicy.current.hides(SMALL_TEXT_MENU)) {
             Text(
@@ -419,6 +473,21 @@ fun ToggleOrderList(
                                 Color.Transparent
                             },
                         )
+                        // **整行长按也能拖**（不只是右边那个小握把）：
+                        // 用户反馈「不能拖动排序」——他拖的是整行，而手势原来只挂在握把上。
+                        // 用「长按后再拖」：不需要长按就能拖会和行的点击抢事件（之前翻过车），
+                        // 要求先长按就两者都保得住。
+                        .pointerInput(item.id, shownCount, displayItems.size) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { beginDrag(item.id, "整行") },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    advanceDrag(amount.y)
+                                },
+                                onDragEnd = { endDrag(item.id, item.label) },
+                                onDragCancel = { endDrag(item.id, item.label) },
+                            )
+                        }
                         .clickable {
                             // 刚拖完的那一下不算点击
                             if (System.currentTimeMillis() - lastDragEndAt > 250L) {
@@ -474,60 +543,21 @@ fun ToggleOrderList(
                             // 拖动手势：用 pointerInteropFilter 直接吃原生触摸事件
                             // （和笔记卡片的 ⇅ 握把同一套；Compose 的手势 API 在这里会被行的点击/Switch 抢）
                             .pointerInteropFilter { event ->
-                                val h = if (rowHeightPx > 0f) rowHeightPx else fallbackRowHeightPx
                                 when (event.actionMasked) {
                                     MotionEvent.ACTION_DOWN -> {
-                                        haptics.dragStart()
-                                        val idx = itemsState.value.indexOfFirst { it.id == item.id }
-                                        AppLog.debug("拖动", "开始拖 ${item.label}（第 ${idx + 1} 行）")
-                                        if (idx >= 0) {
-                                            dragStartIndex = idx
-                                            dragTargetIndex = idx
-                                            dragOffset = 0f
-                                            draggingId = item.id
-                                        }
+                                        beginDrag(item.id, "握把")
                                         lastDragRawY = event.rawY
                                         true
                                     }
 
                                     MotionEvent.ACTION_MOVE -> {
-                                        val start = dragStartIndex
-                                        if (start >= 0) {
-                                            val dy = event.rawY - lastDragRawY
-                                            lastDragRawY = event.rawY
-                                            val last = itemsState.value.lastIndex
-                                            // 「隐藏的自动沉底」之后，屏幕上分两段：上面显示、下面隐藏。
-                                            // 拖动只在**本段内**换位（隐藏项拽不进上面那排），
-                                            // 所以边界取本段的头尾，而不是整张列表的头尾。
-                                            val inShownSeg = start < shownCount
-                                            val segStart = if (inShownSeg) 0 else shownCount
-                                            val segEnd = if (inShownSeg) (shownCount - 1).coerceIn(0, last) else last
-                                            val min = -(start - segStart) * h
-                                            val max = (segEnd - start) * h
-                                            dragOffset = (dragOffset + dy).coerceIn(min, max)
-                                            val nextTarget =
-                                                (start + (dragOffset / h).roundToInt()).coerceIn(segStart, segEnd)
-                                            // 每换一行给一次刻度感（换行才振，同一行内移动不刷手感）
-                                            if (nextTarget != dragTargetIndex) haptics.step()
-                                            dragTargetIndex = nextTarget
-                                        }
+                                        advanceDrag(event.rawY - lastDragRawY)
+                                        lastDragRawY = event.rawY
                                         true
                                     }
 
                                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                                        haptics.dragEnd()
-                                        val start = dragStartIndex
-                                        val target = dragTargetIndex
-                                        AppLog.debug("拖动", "松手 ${item.label}：${start + 1} → ${target + 1}")
-                                        draggingId = null
-                                        dragOffset = 0f
-                                        dragStartIndex = -1
-                                        dragTargetIndex = -1
-                                        lastDragEndAt = System.currentTimeMillis()
-                                        if (start >= 0 && target >= 0 && target != start) {
-                                            val step = if (target > start) 1 else -1
-                                            repeat(abs(target - start)) { onMoveState.value(item.id, step) }
-                                        }
+                                        endDrag(item.id, item.label)
                                         true
                                     }
 

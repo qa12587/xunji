@@ -583,7 +583,9 @@ fun EditorScreen(
     val tableTargetUnits = remember(cfgWidthDp, note.bodySizeIndex) {
         // 0.62 是**实测校准**值：本机默认档（17sp）下 1 个单位渲染 10.55dp = 0.62em。
         // 用 0.6 会多补 1 个单位，表格比正文内容区宽约 9dp（左右都溢出、看着不齐）。
-        val unitDp = (17f * bodySizeOf(note.bodySizeIndex) * 0.62f).coerceAtLeast(4f)
+        // 实测校准 0.62，再乘一点余量取 0.64：默认档算出 32 个单位（原 34），
+        // 表格比正文内容区**略短一点**、不再溢出右边界（用户反馈「外面怎么就不行」+「短点」）。
+        val unitDp = (17f * bodySizeOf(note.bodySizeIndex) * 0.64f).coerceAtLeast(4f)
         ((cfgWidthDp - 44f) / unitDp).toInt().coerceIn(16, 72)
     }
     /** 点正文某处：落在表格里就开编辑器。返回是否命中。 */
@@ -3052,14 +3054,23 @@ internal fun editorBarToggle(settings: AppSettings, id: String, on: Boolean): Ap
  * 不会因为拖动去挤掉别人的名额。
  */
 internal fun editorBarMove(settings: AppSettings, id: String, delta: Int): AppSettings {
-    val list = editorBarChosen(settings).toMutableList()
-    val index = list.indexOf(id)
-    val target = index + delta
-    if (index < 0 || target !in list.indices) return settings
-    list[index] = list[target]
-    list[target] = id
-    // 只把底栏那排写回，其余（没开 / 分组里的项）保持原样别丢
-    return settings.copy(editorBarOrder = list + settings.editorBarOrder.filter { it !in list })
+    // ⚠️ 关键：在**列表里显示的那个顺序**上换位，而不是只在「底栏那排」上换。
+    // 原来用的是 editorBarChosen（只有底栏上那几项）⇒ 拖一个**关掉的**项时 index < 0
+    // → 直接 return，界面上「拖了没反应」（用户反馈的「不能拖动排序」就是这个）。
+    // 列表展示的顺序 = editorBarManageOrder（在底栏的在前、关掉的在后），与眼睛看到的完全一致。
+    val display = editorBarManageOrder(settings)
+    val chosen = editorBarChosen(settings)
+    // 「沉底」那批 = 不在底栏上的（含两个分组）
+    val hidden = editorActionIds.filter { it !in chosen } + editorGroupIds.filter { it !in chosen }
+    val moved = moveWithinGroup(display, hidden, id, delta)
+    // 换位只在**看得见的这些行**之间发生，写回时套回它们在完整顺序里占的位置
+    val merged = applyOrderSubset(editorBarManageOrder(settings), moved)
+    // 底栏实际显示哪几项仍由 editorBarChosen 决定（按 editorBarOrder 的顺序取），
+    // 所以整份写回 order 是安全的：底栏那几项本来就排在 display 的前面。
+    return settings.copy(
+        editorBarOrder = merged,
+        editorBarHidden = hidden,
+    )
 }
 
 /** 打开 / 关掉某个操作在「笔记操作」面板里的显示。 */
