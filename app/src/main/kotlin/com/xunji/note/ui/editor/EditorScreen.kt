@@ -606,6 +606,8 @@ fun EditorScreen(
         if (reflowed != content) {
             contentValue = TextFieldValue(reflowed, TextRange(0))
             AppLog.debug("表格", "宽度变化后重排正文表格（目标 $tableTargetUnits 单位）")
+        } else {
+            AppLog.debug("表格", "正文表格宽度已是目标值（$tableTargetUnits 单位），无需重排")
         }
     }
 

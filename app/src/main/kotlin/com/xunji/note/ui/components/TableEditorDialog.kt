@@ -102,7 +102,13 @@ fun TableEditorDialog(
     // 写死时三列 360dp 会被父容器压到 336dp（实测），右边留一条缝、看着「表格没撑满」。
     // 现在按「屏宽 − 左右 16dp 内距 − 边框」平摊给每列。
     val screenDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-    val cellW = (((screenDp - 32f - 2f) / cols).coerceAtLeast(72f)).dp
+    // ⚠️ 按「正文那边」的口径算：屏宽 − 左右各 22dp（正文的文字内距）。
+    // 用户给了两张对比图：「里面的表格」92% 宽、「外面的表格」只有 78% —— 要求两边一样大。
+    // 只让正文变宽做不到「一样」：正文的表格是**文字**，必须从正文左内距 22dp 开始，
+    // 最宽只能到 371.8dp（88%）；编辑器是全屏弹层、能到 92%。
+    // 所以反过来把**编辑器**收到同一个宽度（349.8dp、左右各 22dp）——
+    // 这样两张表从同一个 22dp 起、同一个 371.8dp 止，**肉眼完全一致**。
+    val cellW = (((screenDp - 44f) / cols).coerceAtLeast(72f)).dp
     val cellMinH = 46.dp
 
     /** 取某一列的对齐（越界兜底为「左」）。 */
@@ -218,7 +224,8 @@ fun TableEditorDialog(
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    // 左右内距与正文的 22dp 对齐（见上面 cellW 的说明）
+                    .padding(horizontal = 22.dp, vertical = 8.dp),
             ) {
                 // 对齐按钮行：每列一颗，点一下循环「左 → 中 → 右」
                 Row {
@@ -304,7 +311,8 @@ fun TableEditorDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = barBottom),
+                    // 与表格、与正文同一口径的 22dp（整页左右边距一致）
+                    .padding(start = 22.dp, end = 22.dp, top = 10.dp, bottom = barBottom),
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
             ) {
                 TablePill(text = "添加行") { addRow() }
