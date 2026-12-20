@@ -171,21 +171,21 @@ fun AboutScreen(nav: Navigator) {
                 Spacer(Modifier.height(40.dp))
 
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    SettingsCard(glassBackdrop = backdrop) {
+                    SettingsCard(glassBackdrop = backdrop, alwaysGlass = true) {
                         SettingsValueRow(
                             title = "基于 Miuix 框架",
                             value = "GitHub",
                             onClick = { openUrl(MIUIX_URL) },
                         )
                     }
-                    SettingsCard(glassBackdrop = backdrop) {
+                    SettingsCard(glassBackdrop = backdrop, alwaysGlass = true) {
                         SettingsValueRow(
                             title = "开源协议",
                             value = "Apache-2.0",
                             onClick = { openUrl(LICENSE_URL) },
                         )
                     }
-                    SettingsCard(glassBackdrop = backdrop) {
+                    SettingsCard(glassBackdrop = backdrop, alwaysGlass = true) {
                         SettingsValueRow(
                             title = "第三方开源库",
                             onClick = { showLibraries = true },
@@ -194,7 +194,7 @@ fun AboutScreen(nav: Navigator) {
 
                     Spacer(Modifier.height(4.dp))
 
-                    SettingsCard(glassBackdrop = backdrop) {
+                    SettingsCard(glassBackdrop = backdrop, alwaysGlass = true) {
                         // 这段是「说明」，归小字提示管（开关打开且勾了「设置里的说明」时不显示）
                         val privacyText = smallHint(
                             settings,

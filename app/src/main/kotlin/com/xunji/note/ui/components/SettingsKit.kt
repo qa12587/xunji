@@ -106,6 +106,14 @@ fun SettingsCard(
     modifier: Modifier = Modifier,
     glassBackdrop: LayerBackdrop? = null,
     translucent: Boolean = false,
+    /**
+     * **不随材质档走，永远走玻璃**（沉浸）。
+     *
+     * 「关于」页那种衬着渐变底色的卡片要这个：材质档一旦关掉（或降级），
+     * 卡片会退回实色白块、把背景的渐变压死，整页的观感就散了
+     * （用户原话：「这个卡片不要随材质，永远都是沉浸模式」）。
+     */
+    alwaysGlass: Boolean = false,
     horizontalMargin: Dp = CardMetrics.HorizontalMargin,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -128,8 +136,8 @@ fun SettingsCard(
         .fillMaxWidth()
         .padding(horizontal = horizontalMargin, vertical = CardMetrics.VerticalMargin)
 
-    // 无材质档 / 降级后退回实色卡片
-    val useGlass = glassBackdrop != null && XunjiMaterial.enabled(materialLevel)
+    // 无材质档 / 降级后退回实色卡片 —— 除非调用方要求「永远沉浸」（alwaysGlass）
+    val useGlass = glassBackdrop != null && (alwaysGlass || XunjiMaterial.enabled(materialLevel))
     Column(
         modifier = if (useGlass) {
             base.xunjiGlass(
