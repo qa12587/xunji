@@ -94,6 +94,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalContext
@@ -564,11 +565,25 @@ fun EditorScreen(
     //  · 用来把它们画成主题色 + 下划线（照着链接的样子画，让人知道可以点）
     //  · 点中链接时直接在外部打开（不消费事件，光标定位照常工作）
     val linkRanges = remember(content) { httpLinkRanges(content) }
+    /** 屏宽（dp）：算表格要补多宽用（CompositionLocal 只能在组合期读）。 */
+    val cfgWidthDp = LocalConfiguration.current.screenWidthDp
     // 表格渲染：把标记藏掉的偏移集合 + 画网格用的行信息（都是内容的纯函数，remember 住）
     val tableMarks = remember(content) { tableMarkOffsets(content) }
     val tableSpans = remember(content) { tableRowSpans(content) }
     // 正文里所有表格的区间：点它任意一处就进表格编辑器（对齐 memo-notes 的「点按表格卡片」）
     val tableRanges = remember(content) { allTableRanges(content) }
+    /**
+     * 表格要补到多宽（单位：一个半角字符 = 1）。
+     *
+     * 取「正文一行大概能放多少个半角字符」：正文左右各 22dp 留白，等宽字体下一个半角字符
+     * 约占 0.6 em（≈ 0.6 × 正文字号）。字号直接用笔记自己的（`bodySizeOf`，与
+     * `noteBodyTextStyle` 同源）。算得略偏没关系 —— 只影响补几个空格，
+     * 不影响「各列同宽」这个性质（见 util/TableText.kt 里 renderTable 的说明）。
+     */
+    val tableTargetUnits = remember(cfgWidthDp, note.bodySizeIndex) {
+        val unitDp = (17f * bodySizeOf(note.bodySizeIndex) * 0.6f).coerceAtLeast(4f)
+        ((cfgWidthDp - 44f) / unitDp).toInt().coerceIn(16, 72)
+    }
     /** 点正文某处：落在表格里就开编辑器。返回是否命中。 */
     fun openTableAt(offset: Int): Boolean {
         val t = findTableAt(content, offset) ?: return false
@@ -700,7 +715,7 @@ fun EditorScreen(
         aligns: List<TableAlign> = emptyList(),
     ) {
         if (cells.isEmpty()) return
-        val text = renderTable(cells, aligns)
+        val text = renderTable(cells, aligns, targetUnits = tableTargetUnits)
         val from = range.first.coerceIn(0, content.length)
         val to = (range.last + 1).coerceIn(from, content.length)
         val needNl = from > 0 && content.getOrNull(from - 1) != '\n'
@@ -3402,6 +3417,16 @@ private fun DrawScope.drawTableGrid(
         if (block.isEmpty()) return@forEach
         val cols = block.maxOfOrNull { it.pipes.size } ?: 0
         if (cols < 2) return@forEach
+
+        // 折行兜底：表格文字一旦超出屏幕（正文字号调到最大、或单元格里写了很长的内容），
+        // 一行会折成多个视觉行 —— 那时「一行 = 一条横线」的前提就没了，网格必然错位。
+        // 这种情况**不画网格**（退回纯文本观感），而不是画一张错位的图。
+        val wrapped = block.any { span ->
+            val from = span.start.coerceIn(0, textLen)
+            val to = span.end.coerceIn(0, textLen)
+            layout.getLineForOffset(from) != layout.getLineForOffset(to)
+        }
+        if (wrapped) return@forEach
 
         // ⚠️ 关键：**所有行共用同一套列边界**。
         // 每列取「各行里最靠右」的那条 `|` 位置 —— 取 max 既能让竖线一张到底都对齐，

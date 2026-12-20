@@ -224,24 +224,89 @@ fun allTableRanges(text: String): List<IntRange> {
  * 第一行是表头，紧跟一行 `| --- |` —— 没有它 Markdown 不成表（导出 HTML 也认不出）。
  * [aligns] 逐列给出对齐（`|:--:|` 居中、`|--:|` 右对齐），缺省全左。
  */
-fun renderTable(cells: List<List<String>>, aligns: List<TableAlign> = emptyList()): String {
+fun renderTable(
+    cells: List<List<String>>,
+    aligns: List<TableAlign> = emptyList(),
+    /**
+     * 期望的整表宽度（单位：「一个半角字符」= 1；中文按 2）。
+     * 传 0 = 不补。见下面 [padToTarget] 的说明。
+     */
+    targetUnits: Int = 0,
+): String {
     val cols = (cells.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
     fun esc(s: String) = s.replace("\\", "\\\\").replace("|", "\\|").replace("\n", " ").trim()
     val rows = cells.map { r -> (0 until cols).map { c -> esc(r.getOrElse(c) { "" }) } }
-    val sb = StringBuilder()
     val body = if (rows.isEmpty()) listOf(List(cols) { "" }) else rows
+
+    // 每列的内容宽度（单位）：取该列所有单元格里最宽的那个
+    val colUnits = IntArray(cols)
+    for (c in 0 until cols) {
+        var w = 1
+        body.forEach { r -> w = maxOf(w, unitsOf(r.getOrElse(c) { "" })) }
+        colUnits[c] = w
+    }
+    /**
+     * 把表格**补宽到接近正文宽度**。
+     *
+     * 为什么这么做：列宽本来完全由文字长度决定（"列1" 才两个字 ⇒ 表就一小块，
+     * 右边空一大片）。而几何上有个硬约束 —— **多出来的宽度只能给最后一列**：
+     * 中间的分隔线一旦右移就会越过右边那格的开头，文字就跑到别的格子里去了。
+     * 所以正解是**给单元格补空格**（每列补到同一宽度）：
+     *   · 各列变宽 ⇒ 表铺满正文；各列同宽 ⇒ 每行的 `|` 位置**比原来更齐**；
+     *   · 格内多余空格是**无意义空白**：GFM 渲染时会被裁掉（`| 列1   |` 与 `| 列1 |` 等价），
+     *     我们自己的 [splitCells] 也会 trim ⇒ 语义完全不变；
+     *   · 这也是 Markdown 里「对齐表格」的标准长相（很多编辑器/格式化工具都这么输出）。
+     */
+    if (targetUnits > 0) {
+        val separators = cols + 1          // 每行 cols+1 个 `|`
+        val cellBox = 2 * cols             // 每格左右各一个空格
+        val natural = colUnits.sum() + separators + cellBox
+        val deficit = targetUnits - natural
+        if (deficit > 0) {
+            val each = deficit / cols
+            val rem = deficit % cols
+            for (c in 0 until cols) colUnits[c] += each + (if (c < rem) 1 else 0)
+        }
+    }
+
+    /** 按单位宽度补空格（不是 `padEnd`：中文占 2 个单位，得按单位算）。 */
+    fun pad(text: String, target: Int) = text + " ".repeat((target - unitsOf(text)).coerceAtLeast(0))
+    val padded = body.map { r -> (0 until cols).map { c -> pad(r.getOrElse(c) { "" }, colUnits[c]) } }
+
+    val sb = StringBuilder()
     val divider = (0 until cols).map { c ->
-        when (aligns.getOrElse(c) { TableAlign.Left }) {
+        val d = when (aligns.getOrElse(c) { TableAlign.Left }) {
             TableAlign.Left -> "---"
             TableAlign.Center -> ":---:"
             TableAlign.Right -> "---:"
         }
+        pad(d, colUnits[c])
     }
-    body.forEachIndexed { i, row ->
+    padded.forEachIndexed { i, row ->
         sb.append("| ").append(row.joinToString(" | ")).append(" |\n")
         if (i == 0) sb.append("| ").append(divider.joinToString(" | ")).append(" |\n")
     }
     return sb.toString()
+}
+
+/**
+ * 字符串的「单位宽度」：一个半角字符 = 1，中日韩全角 = 2。
+ *
+ * 用来算表格列宽（等宽字体下这是唯一稳妥的口径）。判据取常见的宽字符区段
+ * （CJK 汉字、假名、谚文、全角标点），够用；算得略偏也只影响补几个空格，
+ * 不会破坏「各列同宽」这个性质（因为同一列的所有行补的是同一个目标宽度）。
+ */
+fun unitsOf(s: String): Int {
+    var w = 0
+    s.forEach { c ->
+        val code = c.code
+        val wide = code in 0x1100..0x115F || code in 0x2E80..0xA4CF ||
+            code in 0xAC00..0xD7A3 || code in 0xF900..0xFAFF ||
+            code in 0xFE30..0xFE6F || code in 0xFF00..0xFF60 ||
+            code in 0xFFE0..0xFFE6 || code >= 0x20000
+        w += if (wide) 2 else 1
+    }
+    return w
 }
 
 /**
