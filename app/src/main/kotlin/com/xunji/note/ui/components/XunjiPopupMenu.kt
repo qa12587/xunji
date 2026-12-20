@@ -27,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -76,7 +75,7 @@ fun XunjiPopupMenu(
     /**
      * 卡片宽度（固定，不再按内容自适应）。
      *
-     * 168dp 是照实测量的：菜单里最长的标签（6 个汉字，如「移动到文件夹」）
+     * 168dp 是照实测量的：菜单里较长标签（6 个汉字量级，如「拍照插入图片」）
      * 正文只到 150.8dp（含图标与内距），原来 200dp 右边空着 49dp，用户反馈「太宽了」。
      */
     width: Dp = 168.dp,

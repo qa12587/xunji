@@ -379,7 +379,7 @@ fun FolderNotesScreen(folderId: String, nav: Navigator) {
                 selection = emptySet(),
                 onClick = { note: Note -> nav.push(Route.Editor(note.id)) },
                 onLongClick = { note: Note -> nav.push(Route.Editor(note.id)) },
-                emptyHint = "这个文件夹还是空的，可以在笔记里「移动到文件夹」",
+                emptyHint = "这个文件夹还是空的，可以在笔记里「移动到」",
             )
         }
     }
