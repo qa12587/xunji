@@ -727,6 +727,138 @@ fun EditorScreen(
      * 注：「底栏按钮」「笔记操作项」两个配置面板 2026-12-20 已挪到
      * 「设置 → 外观与主题」里，所以这里不再有对应的标志位。
      */
+    // ══════════════════════════════════════════════════════════
+    //  「样式」面板里那几组动作（段落样式 / 字符格式 / 列表与缩进）
+    //
+    //  ⚠️ 为什么必须放在这一层：编辑器浮层那套同名助手（wrapSelection 等）是在
+    //    **更里层的作用域**里声明的，Kotlin 的局部函数只在自己的块内可见 ——
+    //    「样式」底部弹层在这个作用域里根本看不到它们。
+    //    这里直接从 contentValue 取值，**逻辑与浮层那份保持一致**（改动时两处都要动）。
+    // ══════════════════════════════════════════════════════════
+
+    /** 当前选区（已夹进正文长度）。 */
+    fun panelRange(): Pair<Int, Int> {
+        val t = contentValue.text
+        return contentValue.selection.min.coerceIn(0, t.length) to
+            contentValue.selection.max.coerceIn(0, t.length)
+    }
+
+    /** 把「选区所在的那几行」交出来（含起止下标），供逐行处理。 */
+    fun panelLineBlock(): Triple<String, Int, Int> {
+        val t = contentValue.text
+        val (a0, b0) = panelRange()
+        var a = a0
+        while (a > 0 && t[a - 1] != '\n') a--
+        var b = b0
+        while (b < t.length && t[b] != '\n') b++
+        return Triple(t.substring(a, b), a, b)
+    }
+
+    /** 行内包一层标记；再点一次同样的标记就取消（**粗** → 粗）。 */
+    fun panelWrapMark(mark: String) {
+        val t = contentValue.text
+        val (a, b) = panelRange()
+        val sel = t.substring(a, b)
+        val removing = sel.length >= mark.length * 2 && sel.startsWith(mark) && sel.endsWith(mark)
+        val wrapped = if (removing) sel.substring(mark.length, sel.length - mark.length) else mark + sel + mark
+        val next = t.substring(0, a) + wrapped + t.substring(b)
+        contentValue = TextFieldValue(next, TextRange(a, (a + wrapped.length).coerceIn(0, next.length)))
+    }
+
+    /** 给选中的每一行加行首前缀；整块都已带前缀时则去掉（开关式）。 */
+    fun panelPrefixLines(prefix: String) {
+        val (block, a, b) = panelLineBlock()
+        val lines = block.split('\n')
+        val all = lines.isNotEmpty() && lines.all { it.startsWith(prefix) }
+        val out = if (all) {
+            lines.joinToString("\n") { it.removePrefix(prefix) }
+        } else {
+            lines.joinToString("\n") { if (it.startsWith(prefix)) it else prefix + it }
+        }
+        val t = contentValue.text
+        val next = t.substring(0, a) + out + t.substring(b)
+        contentValue = TextFieldValue(next, TextRange(a, (a + out.length).coerceIn(0, next.length)))
+    }
+
+    /** 有序列表：按行号写 1. 2. 3.（比每行都写 1. 好看，导出也是真 <ol>）。 */
+    fun panelOrderedList() {
+        val (block, a, b) = panelLineBlock()
+        val lines = block.split('\n')
+        val re = Regex("^\\d+[.、] ")
+        val all = lines.isNotEmpty() && lines.all { re.containsMatchIn(it) }
+        val out = if (all) {
+            lines.joinToString("\n") { it.replaceFirst(re, "") }
+        } else {
+            lines.toList().mapIndexed { i, line -> "${i + 1}. " + line.replaceFirst(re, "") }.joinToString("\n")
+        }
+        val t = contentValue.text
+        val next = t.substring(0, a) + out + t.substring(b)
+        contentValue = TextFieldValue(next, TextRange(a, (a + out.length).coerceIn(0, next.length)))
+    }
+
+    /** 缩进 / 减少缩进：行首两格（Markdown 里也正好是「嵌套」的意思）。 */
+    fun panelIndent(out: Boolean) {
+        val (block, a, b) = panelLineBlock()
+        val lines = block.split('\n')
+        val out2 = lines.joinToString("\n") { line ->
+            if (line.isBlank()) line
+            else if (out) line.removePrefix("  ")
+            else "  " + line
+        }
+        val t = contentValue.text
+        val next = t.substring(0, a) + out2 + t.substring(b)
+        contentValue = TextFieldValue(next, TextRange(a, (a + out2.length).coerceIn(0, next.length)))
+    }
+
+    /**
+     * 段落样式（对照 memo-notes 的 5 档：正文 / 标题 / 小标题 / 副标题 / 等宽）。
+     *
+     * 全部映射到**标准 Markdown**，导出 HTML / PDF / Markdown 依旧正确：
+     *   0 正文   → 无标记
+     *   1 标题   → `# `
+     *   2 小标题 → `## `
+     *   3 副标题 → `### `
+     *   4 等宽   → 包一层 ``` 围栏（代码块；导出是 <pre><code>）
+     * 作用范围 = 光标所在的整行（选了多行就整块）。
+     */
+    fun setParagraphStyle(level: Int) {
+        val (block, a, b) = panelLineBlock()
+        val lines = block.split('\n')
+        val out = if (level == 4) {
+            // 等宽：包围栏；已经是围栏就脱掉（再点一次 = 取消）
+            val fenced = lines.firstOrNull()?.trimStart()?.startsWith("```") == true
+            val inner = if (fenced) lines.drop(1).dropLast(1) else lines
+            if (fenced) inner.joinToString("\n")
+            else (listOf("```") + inner + listOf("```")).joinToString("\n")
+        } else {
+            lines.joinToString("\n") { line ->
+                val body = line.trimStart('#').trimStart(' ')
+                when {
+                    body.isBlank() -> line
+                    level == 0 -> body
+                    else -> "#".repeat(level) + " " + body
+                }
+            }
+        }
+        val t = contentValue.text
+        val next = t.substring(0, a) + out + t.substring(b)
+        contentValue = TextFieldValue(next, TextRange(a, (a + out.length).coerceIn(0, next.length)))
+    }
+
+    /** 当前光标所在段的段落样式档位（给「样式」面板高亮用）。 */
+    fun currentParagraphStyle(): Int {
+        val (block, _, _) = panelLineBlock()
+        val line = block.split('\n').firstOrNull().orEmpty()
+        if (line.trimStart().startsWith("```")) return 4
+        val h = line.takeWhile { it == '#' }.length
+        return when (h) {
+            1 -> 1
+            2 -> 2
+            in 3..6 -> 3
+            else -> 0
+        }
+    }
+
     /**
      * 把表格编辑结果写回正文。
      *
@@ -2468,6 +2600,51 @@ fun EditorScreen(
         ) {
             // 每个分组一张卡片（和全软件一致）
             Column {
+                // —— 以下三张卡是「Aa」那套格式功能（对照 memo-notes 的格式面板），
+                //    并进同一个「样式」面板 —— 用户要求「和这个合并」。
+                //    样式一栏按**光标所在段**高亮；字符/列表两栏是「点一下做一次」，所以不高亮任何一项。
+                SettingsCard {
+                    StyleOptionRow(
+                        title = "段落样式",
+                        options = paragraphStyleLabels,
+                        selectedIndex = currentParagraphStyle(),
+                        onSelect = { index -> setParagraphStyle(index) },
+                    )
+                }
+                SettingsCard {
+                    StyleOptionRow(
+                        title = "字符格式",
+                        options = charFormatLabels,
+                        selectedIndex = -1,
+                        onSelect = { index ->
+                            when (index) {
+                                0 -> panelWrapMark("**")
+                                1 -> panelWrapMark("*")
+                                2 -> panelWrapMark("~")
+                                3 -> panelWrapMark("~~")
+                                4 -> panelWrapMark("==")
+                                5 -> panelWrapMark("`")
+                            }
+                        },
+                    )
+                }
+                SettingsCard {
+                    StyleOptionRow(
+                        title = "列表与缩进",
+                        options = listIndentLabels,
+                        selectedIndex = -1,
+                        onSelect = { index ->
+                            when (index) {
+                                0 -> panelPrefixLines("- ")
+                                1 -> panelOrderedList()
+                                2 -> panelPrefixLines("- [ ] ")
+                                3 -> panelPrefixLines("> ")
+                                4 -> panelIndent(out = true)
+                                5 -> panelIndent(out = false)
+                            }
+                        },
+                    )
+                }
                 SettingsCard {
                     StyleOptionRow(
                         title = "正文字号",
@@ -3140,6 +3317,15 @@ internal val selectionBarIds =
     listOf("copy", "cut", "paste", "selectAll", "format", "excerpt", "todo", "speak", "share", "delete")
 
 // 「格式」排：纯文字（正文是纯文本，格式就是往文字里写 Markdown 标记）
+/** 「段落样式」5 档（对照 memo-notes：标题 / 小标题 / 副标题 / 正文 / 等宽）。 */
+private val paragraphStyleLabels = listOf("正文", "标题", "小标题", "副标题", "等宽")
+
+/** 「字符格式」一栏（点一下包一层 Markdown 标记）。 */
+private val charFormatLabels = listOf("加粗", "斜体", "下划线", "删除线", "高亮", "代码")
+
+/** 「列表与缩进」一栏。 */
+private val listIndentLabels = listOf("无序", "有序", "待办", "引用", "减缩进", "加缩进")
+
 private val formatBarIds = listOf(
     // 对齐小米笔记的 editor_action_*（它 30 项，我们把能在纯文本里干净表达的都做上）
     // 「返回」不在这里 —— 它固定在浮层左端、不参与滚动（见渲染处）
@@ -3951,15 +4137,36 @@ internal fun applyMarkdownStyles(
     if (text.isEmpty()) return
 
     // ——— 逐行：行首标记 ———
+    // ``` 围栏内的行（= 等宽段落）要整行等宽，所以跨行记一个状态。
+    var inFence = false
     var lineStart = 0
     while (lineStart <= text.length) {
         val nl = text.indexOf('\n', lineStart)
         val lineEnd = if (nl < 0) text.length else nl
         if (lineEnd > lineStart) {
             val line = text.substring(lineStart, lineEnd)
+            // —— 代码块（``` 围栏）——
+            // 这一段就是「等宽段落」：整行等宽 + 淡底；围栏那两行本身也淡化（它是标记）。
+            // 对照 memo-notes 的 5 档段落样式里的「等宽」档。
+            val fenceLine = line.trimStart().startsWith("```")
+            val inFenceBlock = inFence || fenceLine
+            if (fenceLine) inFence = !inFence
+            if (inFenceBlock &&
+                !line.trimStart().startsWith("|")   // 表格行另有处理，别叠两层
+            ) {
+                builder.addStyle(
+                    SpanStyle(
+                        fontFamily = FontFamily.Monospace,
+                        background = markerColor.copy(alpha = 0.07f),
+                        color = if (fenceLine) markerColor else Color.Unspecified,
+                    ),
+                    lineStart,
+                    lineEnd,
+                )
+            }
             // 表格行：整行以 `|` 开头（Markdown 表格语法）→ 等宽字体 + 淡底，
             // 让它在正文里"看起来像一块表"，但不动布局（见下方说明）
-            if (line.trimStart().startsWith("|")) {
+            if (!inFenceBlock && line.trimStart().startsWith("|")) {
                 val trimOffset = line.indexOf('|')
                 // 表格行：仍然用等宽字体（列才对得齐），但**不再铺淡底** ——
                 // 底色与网格线交给正文里那层 Canvas 画（见 drawTableGrid），
@@ -3970,8 +4177,8 @@ internal fun applyMarkdownStyles(
                     lineEnd,
                 )
             }
-            // 标题：`# ` 到 `###### `
-            val hashes = line.takeWhile { it == '#' }.length
+            // 标题：`# ` 到 `###### `（围栏内不当标题处理）
+            val hashes = if (inFenceBlock) 0 else line.takeWhile { it == '#' }.length
             if (hashes in 1..6 && line.length > hashes && line[hashes] == ' ') {
                 val markerEnd = (lineStart + hashes + 1).coerceAtMost(lineEnd)
                 builder.addStyle(
@@ -3991,13 +4198,13 @@ internal fun applyMarkdownStyles(
                     markerEnd,
                     lineEnd,
                 )
-            } else if (line.startsWith("> ") || line == ">") {
+            } else if (!inFenceBlock && (line.startsWith("> ") || line == ">")) {
                 // 引用：标记染色，整行用次要色（"侧边条"的感觉靠颜色区分）
                 builder.addStyle(SpanStyle(color = markerColor), lineStart, (lineStart + 1).coerceAtMost(lineEnd))
                 if (lineEnd > lineStart + 1) {
                     builder.addStyle(SpanStyle(color = quoteColor), lineStart + 1, lineEnd)
                 }
-            } else {
+            } else if (!inFenceBlock) {
                 // 列表：`- ` / `* ` / `+ ` / `1. `
                 val listMarker = when {
                     line.length >= 2 && (line[0] == '-' || line[0] == '*' || line[0] == '+') &&
