@@ -1,0 +1,263 @@
+package com.xunji.note.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/**
+ * 表格编辑器（全屏）。
+ *
+ * 交互对照 memo-notes（cndichengyu/memo-notes）的 `TableEditor`：
+ *  · 全屏弹层；顶栏 **左「删除表格」· 中「表格」· 右「完成」**（删除类放最左，符合本项目惯例）；
+ *  · 每格单独编辑；**首行当表头**（加粗 + 深一档底色）；
+ *  · 底栏四颗：**添加行 / 添加列 / 删除行 / 删除列**（后两颗只在还删得动时出现）；
+ *  · 格子有边框、整张表圆角裁切；**横竖都能滚**（列多了不挤）。
+ *
+ * 与 memo-notes 的三处不同（都是寻记这边的既定口径）：
+ *  ① 它把表格存成 `List<List<String>>` 走二进制文档；寻记**表格就是正文里的 Markdown**，
+ *     所以这里只交出 `List<List<String>>`，写回正文由调用方做（见 util/TableText.kt）；
+ *  ② 它靠「返回即保存」；这里用**明确的「完成」**，返回键也按保存处理（不丢改动）；
+ *  ③ 颜色全部走 MiuixTheme，跟随深色模式（它是自己的 iOS 色板）。
+ */
+@Composable
+fun TableEditorDialog(
+    initial: List<List<String>>,
+    onDismiss: () -> Unit,
+    /** 完成（或返回键）：交出编辑后的单元格，由调用方写回正文。 */
+    onDone: (List<List<String>>) -> Unit,
+    /** 「删除表格」：把整张表从正文里摘掉（调用方执行，然后关掉弹层）。 */
+    onDeleteTable: () -> Unit,
+) {
+    val cs = MiuixTheme.colorScheme
+    val haptics = LocalXunjiHaptics.current
+    // 行是高亮单元格的宽（132dp 是 memo-notes 的值；这里用 120dp，三列正好铺满 394dp 屏）
+    val cellW = 120.dp
+    val cellMinH = 46.dp
+
+    val rows = remember(initial) {
+        mutableStateListOf<List<String>>().apply { addAll(initial) }
+    }
+    var cols by remember(initial) { mutableIntStateOf((initial.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)) }
+
+    /** 写一格（不够长就先补齐这一行的列数）。 */
+    fun setCell(r: Int, c: Int, v: String) {
+        if (r !in rows.indices) return
+        val row = rows[r].toMutableList()
+        while (row.size < cols) row.add("")
+        if (c in row.indices) row[c] = v
+        rows[r] = row
+    }
+
+    fun addRow() {
+        rows.add(List(cols) { "" })
+        haptics.tap()
+    }
+
+    fun addCol() {
+        cols += 1
+        for (i in rows.indices) rows[i] = rows[i] + ""
+        haptics.tap()
+    }
+
+    fun removeRow() {
+        if (rows.size <= 1) return
+        rows.removeAt(rows.lastIndex)
+        haptics.tap()
+    }
+
+    fun removeCol() {
+        if (cols <= 1) return
+        cols -= 1
+        for (i in rows.indices) rows[i] = rows[i].take(cols)
+        haptics.tap()
+    }
+
+    fun finish() = onDone(rows.map { r -> (0 until cols).map { r.getOrElse(it) { "" } } })
+
+    Dialog(
+        // 返回键/点外面 → 按「完成」处理，不丢改动（memo-notes 也是这个行为）
+        onDismissRequest = { finish() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 320.dp)
+                .background(cs.background)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
+            // —— 顶栏：删除表格（最左）· 表格 · 完成 ——
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 6.dp, end = 12.dp, top = 8.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = {
+                        haptics.reject()
+                        onDeleteTable()
+                    },
+                    backgroundColor = Color.Transparent,
+                    minWidth = 40.dp,
+                    minHeight = 40.dp,
+                ) {
+                    Icon(
+                        imageVector = MiuixIcons.Symbol.Delete.toImageVector(),
+                        contentDescription = "删除表格",
+                        tint = cs.error,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Text(text = "表格", style = MiuixTheme.textStyles.title4)
+                Spacer(Modifier.weight(1f))
+                TablePill(text = "完成", primary = true) { finish() }
+            }
+
+            // —— 表格本体：横竖都能滚 ——
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, cs.outline, RoundedCornerShape(12.dp)),
+                ) {
+                    rows.forEachIndexed { r, row ->
+                        Row {
+                            for (c in 0 until cols) {
+                                val v = row.getOrElse(c) { "" }
+                                val header = r == 0
+                                Box(
+                                    modifier = Modifier
+                                        .width(cellW)
+                                        .heightIn(min = cellMinH)
+                                        .background(if (header) cs.surfaceContainerHigh else cs.surfaceContainer)
+                                        .border(0.5.dp, cs.outline)
+                                        .padding(horizontal = 10.dp, vertical = 12.dp),
+                                ) {
+                                    if (v.isEmpty()) {
+                                        Text(
+                                            text = if (header) "表头" else "",
+                                            style = MiuixTheme.textStyles.footnote1,
+                                            color = cs.onSurfaceVariantSummary,
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = v,
+                                        onValueChange = { setCell(r, c, it) },
+                                        textStyle = TextStyle(
+                                            fontSize = 15.sp,
+                                            color = cs.onSurface,
+                                            fontWeight = if (header) FontWeight.SemiBold else FontWeight.Normal,
+                                        ),
+                                        cursorBrush = SolidColor(cs.primary),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+
+            // —— 底栏四颗：增删行列 ——
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TablePill(text = "添加行") { addRow() }
+                TablePill(text = "添加列") { addCol() }
+                if (rows.size > 1) TablePill(text = "删除行") { removeRow() }
+                if (cols > 1) TablePill(text = "删除列") { removeCol() }
+            }
+        }
+    }
+}
+
+/** 表格编辑器里的胶囊按钮（底栏那四颗；主按钮用主题色）。 */
+@Composable
+private fun TablePill(
+    text: String,
+    primary: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val cs = MiuixTheme.colorScheme
+    val haptics = LocalXunjiHaptics.current
+    Box(
+        modifier = Modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (primary) cs.primary else cs.surfaceContainerHigh)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                haptics.tap()
+                onClick()
+            }
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MiuixTheme.textStyles.main,
+            fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (primary) cs.onPrimary else cs.onSurface,
+        )
+    }
+}

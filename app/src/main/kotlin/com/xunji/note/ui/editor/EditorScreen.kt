@@ -194,9 +194,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xunji.note.ui.components.XunjiBottomSheet
 import com.xunji.note.ui.components.XunjiDialog
 import com.xunji.note.util.AudioRecorder
+import com.xunji.note.util.defaultTable
+import com.xunji.note.util.findTableAt
+import com.xunji.note.util.renderTable
 import com.xunji.note.util.MAX_RECORD_MS
 import com.xunji.note.ui.components.NoteAudioRow
 import com.xunji.note.ui.components.DrawingBoardDialog
+import com.xunji.note.ui.components.TableEditorDialog
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.shape.CircleShape
 import com.xunji.note.ui.components.formatMs
@@ -310,6 +314,14 @@ fun EditorScreen(
     var replaceQuery by remember(noteId) { mutableStateOf("") }
     var findCursor by remember(noteId) { mutableIntStateOf(0) }
     var showReplaceRow by remember(noteId) { mutableStateOf(false) }
+    /**
+     * 正在编辑的表格：null = 没开。
+     * `range` 是它在正文里的位置（–1 表示「还没插进正文」，即新建的那张）——
+     * 完成后按这个区间替换，光标落在表格之后。
+     */
+    var editingTable by remember(noteId) {
+        mutableStateOf<Pair<List<List<String>>, IntRange>?>(null)
+    }
     // 朗读中（图标在「朗读 / 暂停」之间切）
     var speaking by remember(noteId) { mutableStateOf(false) }
     val ttsRef = remember(noteId) { mutableStateOf<TextToSpeech?>(null) }
@@ -657,6 +669,27 @@ fun EditorScreen(
      * 注：「底栏按钮」「笔记操作项」两个配置面板 2026-12-20 已挪到
      * 「设置 → 外观与主题」里，所以这里不再有对应的标志位。
      */
+    /**
+     * 把表格编辑结果写回正文。
+     *
+     * [range] 为空区间（first == last）时表示「还没插进正文」→ 在这里插入；
+     * 否则替换掉原来那段（原来没有 `|---|` 分隔行的话会被补上，不然 Markdown 不成表）。
+     */
+    fun applyTableEdit(range: IntRange, cells: List<List<String>>) {
+        if (cells.isEmpty()) return
+        val text = renderTable(cells)
+        val from = range.first.coerceIn(0, content.length)
+        val to = (range.last + 1).coerceIn(from, content.length)
+        val needNl = from > 0 && content.getOrNull(from - 1) != '\n'
+        val prefix = if (needNl) "\n" else ""
+        val next = content.substring(0, from) + prefix + text + content.substring(to)
+        // 光标落在**表格最后一行末尾**（不是表格后面那行）：
+        // 这样「插入表格 → 完成」之后，光标仍在表内 —— 那颗按钮会显示「编辑表格」，
+        // 立刻再点就能继续改（落在下一空行的话，同一颗按钮会显示成「插入表格」，很割裂）。
+        val caret = (from + prefix.length + text.length - 1).coerceIn(from, next.length)
+        contentValue = TextFieldValue(next, TextRange(caret))
+    }
+
     fun openSheet(which: String?) {
         showSheet = which == "menu"
         showFolderSheet = which == "folder"
@@ -718,7 +751,7 @@ fun EditorScreen(
     /** 有的标题随当前状态变（收藏 / 删除 / 转换 / 移动都会变）。 */
     fun actionLabel(id: String): String = when (id) {
         "star" -> if (note.starred) "取消收藏" else "加入收藏"
-        "table" -> "插入表格"
+        "table" -> if (findTableAt(content, contentValue.selection.max) != null) "编辑表格" else "插入表格"
         "draw" -> "手绘涂鸦"
         "record" -> "录音"
         "camera" -> "拍照插入图片"
@@ -793,15 +826,19 @@ fun EditorScreen(
                 repo.setStarred(noteId, !note.starred)
             }
 
-            // 在光标（选区末尾）处插入 3×3 的 Markdown 表格模板，光标落到第一格
+            // 表格：光标在表里 → 编辑它；不在表里 → 新建一张（都进全屏表格编辑器）。
+            // 编辑结果写回正文的 Markdown，所以导出 HTML / 查找替换 / 备份全都不受影响。
             "table" -> {
                 val at = contentValue.selection.max.coerceIn(0, content.length)
-                val needNl = at > 0 && content.getOrNull(at - 1) != '\n'
-                val prefix = if (needNl) "\n" else ""
-                val table = "| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n|  |  |  |\n"
-                val next = content.substring(0, at) + prefix + table + content.substring(at)
-                contentValue = TextFieldValue(next, TextRange(at + prefix.length + 2))
-                showSnackbar("已插入表格（导出 HTML 会渲染成真表格）")
+                val existing = findTableAt(content, at)
+                if (existing != null) {
+                    editingTable = existing.cells to (existing.start until existing.end)
+                } else {
+                    // 需要换行的话先补一个（别把表格塞进上一行文字里）
+                    val needNl = at > 0 && content.getOrNull(at - 1) != '\n'
+                    val anchor = if (needNl) at + 1 else at
+                    editingTable = defaultTable() to (anchor until anchor)
+                }
             }
 
             "draw" -> showDrawing = true
@@ -2467,6 +2504,32 @@ fun EditorScreen(
                 onDone = { bitmap ->
                     showDrawing = false
                     saveDrawing(bitmap)
+                },
+            )
+        }
+
+        // —— 表格编辑器（全屏）——
+        editingTable?.let { (cells, range) ->
+            TableEditorDialog(
+                initial = cells,
+                // 返回键也按「完成」处理，不丢改动
+                onDismiss = {
+                    applyTableEdit(range, cells)
+                },
+                onDone = { edited ->
+                    editingTable = null
+                    applyTableEdit(range, edited)
+                },
+                onDeleteTable = {
+                    editingTable = null
+                    // 从正文里摘掉整张表（连带它后面那个换行，别留空行）
+                    if (range.first >= 0 && range.last + 1 <= content.length) {
+                        val end = (range.last + 1 + (if (content.getOrNull(range.last + 1) == '\n') 1 else 0))
+                            .coerceAtMost(content.length)
+                        val next = content.removeRange(range.first, end)
+                        contentValue = TextFieldValue(next, TextRange(range.first.coerceIn(0, next.length)))
+                        showSnackbar("已删除表格")
+                    }
                 },
             )
         }
