@@ -163,7 +163,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.Cut
 import top.yukonga.miuix.kmp.icon.symbol.PasteEditPoint
-import top.yukonga.miuix.kmp.icon.symbol.MindMap
 import top.yukonga.miuix.kmp.icon.symbol.Pause
 import top.yukonga.miuix.kmp.icon.symbol.Read
 import top.yukonga.miuix.kmp.icon.symbol.SelectAll
@@ -726,7 +725,6 @@ fun EditorScreen(
         "find" -> "查找与替换"
         "history" -> "版本历史"
         "pdf" -> "导出为 PDF"
-        "mindmap" -> "思维导图"
         "html" -> "导出为 HTML"
         "duplicate" -> "复制笔记"
         "delete" -> if (settings.useTrash) "移到回收站" else "删除笔记"
@@ -761,7 +759,6 @@ fun EditorScreen(
         "find" -> MiuixIcons.Symbol.Search.toImageVector()
         "history" -> MiuixIcons.Symbol.Undo.toImageVector()
         "pdf", "html" -> MiuixIcons.Symbol.Download.toImageVector()
-        "mindmap" -> MiuixIcons.Symbol.MindMap.toImageVector()
         "duplicate" -> MiuixIcons.Symbol.Copy.toImageVector()
         "delete" -> MiuixIcons.Symbol.Delete.toImageVector()
         "todo" -> (if (note.kind == NoteKind.Todo) MiuixIcons.Symbol.Notes else MiuixIcons.Symbol.Tasks)
@@ -837,9 +834,6 @@ fun EditorScreen(
             }
 
             "history" -> nav.push(Route.NoteHistory(noteId))
-
-            // 思维导图：按笔记里的标题/列表层级画成一张图（不依赖云端）
-            "mindmap" -> nav.push(Route.Mindmap(noteId))
 
             "pdf" -> {
                 val name = NoteShare.exportPdf(
@@ -2700,7 +2694,7 @@ internal val editorActionIds = listOf(
     // 不再参与菜单/底栏的显示与排序 —— 与当年「撤销/重做」从底栏收进顶栏同一套口径
     // （见 EditorScreen 顶栏那段）。动作本身还在（runAction("find")）。
     "star", "table", "draw", "record", "camera", "history",
-    "pdf", "html", "mindmap", "duplicate", "delete", "todo", "reminder", "calendar", "folder", "tag",
+    "pdf", "html", "duplicate", "delete", "todo", "reminder", "calendar", "folder", "tag",
     // —— 默认在编辑器底栏那几颗 ——
     "style", "pin", "image",
 )
@@ -2854,7 +2848,6 @@ internal fun editorActionLabel(id: String): String = when (id) {
     "find" -> "查找与替换"
     "history" -> "版本历史"
     "pdf" -> "导出为 PDF"
-    "mindmap" -> "思维导图"
     "html" -> "导出为 HTML"
     "duplicate" -> "复制笔记"
     "delete" -> "删除笔记"
@@ -2879,7 +2872,6 @@ internal fun editorActionIcon(id: String): ImageVector = when (id) {
     "find" -> MiuixIcons.Symbol.Search.toImageVector()
     "history" -> MiuixIcons.Symbol.Undo.toImageVector()
     "pdf", "html" -> MiuixIcons.Symbol.Download.toImageVector()
-    "mindmap" -> MiuixIcons.Symbol.MindMap.toImageVector()
     "duplicate" -> MiuixIcons.Symbol.Copy.toImageVector()
     "delete" -> MiuixIcons.Symbol.Delete.toImageVector()
     "todo" -> MiuixIcons.Symbol.Tasks.toImageVector()

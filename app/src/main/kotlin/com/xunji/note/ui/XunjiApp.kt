@@ -23,6 +23,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -77,7 +78,6 @@ import com.xunji.note.ui.settings.SettingsScreen
 import com.xunji.note.ui.settings.StatsScreen
 import com.xunji.note.ui.tags.TagNotesScreen
 import com.xunji.note.ui.history.NoteHistoryScreen
-import com.xunji.note.ui.mindmap.MindmapScreen
 import com.xunji.note.ui.pdf.PdfListScreen
 import com.xunji.note.ui.pdf.PdfReaderScreen
 import com.xunji.note.ui.tags.TagsManageScreen
@@ -91,7 +91,8 @@ import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
-import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
+import top.yukonga.miuix.kmp.nav.core.NavBackStack
+import top.yukonga.miuix.kmp.nav.core.NavKey
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xunji.note.ui.components.XunjiSceneTick
 import com.xunji.note.data.NoteKind
@@ -101,7 +102,12 @@ import com.xunji.note.widget.XunjiWidget
 import com.xunji.note.ui.components.ConfirmButtons
 import com.xunji.note.ui.components.XunjiDialog
 import com.xunji.note.util.ClipboardWatch
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -113,6 +119,9 @@ private fun ScreenBackground(content: @Composable () -> Unit) {
         content()
     }
 }
+
+/** 导航栈存档用的 Json。与 miuix 内部那份同口径（忽略未知字段），自己存自己读。 */
+private val navBackStackJson = Json { ignoreUnknownKeys = true }
 
 @Composable
 fun XunjiApp() {
@@ -162,7 +171,38 @@ fun XunjiApp() {
         hideSmallText = settings.hideSmallText,
         hiddenSmallTextSpots = settings.hiddenSmallTextSpots,
     ) {
-        val backStack = rememberNavBackStack<Route>(Route.Notes)
+        // 导航栈：**自己接一个带兜底的 saver**，不用 miuix 的 rememberNavBackStack。
+        // 为什么（2026-12-20 去掉「思维导图」时想到的）：它内部的 restore 是裸的
+        // `decodeFromString`（没有 try/catch），而 Route 是**封闭多态层级** ——
+        // 只要「曾经存进过状态的某个路由后来被删掉」（比如这次的 Mindmap），
+        // 进程/任务被恢复时解码就会抛 SerializationException，**直接崩在启动上**。
+        // 这里解码失败就退回首页：最坏是「回到首页」，而不是打不开。
+        val backStack = run {
+            val listSerializer = remember { serializer<List<Route>>() }
+            val saver = remember(listSerializer) {
+                Saver<NavBackStack, String>(
+                    save = { stack ->
+                        @Suppress("UNCHECKED_CAST")
+                        navBackStackJson.encodeToString(listSerializer, stack.toList() as List<Route>)
+                    },
+                    restore = { encoded ->
+                        // 先取成 List<NavKey>，两个分支类型一致；最后统一 toMutableStateList()
+                        val decoded: List<NavKey>? = runCatching {
+                            @Suppress("UNCHECKED_CAST")
+                            navBackStackJson.decodeFromString(listSerializer, encoded) as List<NavKey>
+                        }.getOrElse { e ->
+                            AppLog.warn("导航", "恢复导航栈失败（路由可能已下线），回到首页：${e.message}")
+                            null
+                        }
+                        (decoded ?: listOf<Route>(Route.Notes)).toMutableStateList()
+                    },
+                )
+            }
+            rememberSaveable(saver = saver) {
+                val seed: List<NavKey> = listOf<Route>(Route.Notes)
+                seed.toMutableStateList()
+            }
+        }
         val nav = remember(backStack) { Navigator(backStack) }
         // 页面内容作为背景采样源（SoftGlass 采样层）：顶栏渐进模糊、底栏玻璃、卡片玻璃都采它
         val backdrop = rememberLayerBackdrop()
@@ -508,9 +548,6 @@ pagerState.scrollToPage(idx)
                             }
                             entry<Route.NoteHistory> { route ->
                                 ScreenBackground { NoteHistoryScreen(route.noteId, nav, showSnackbar) }
-                            }
-                            entry<Route.Mindmap> { route ->
-                                ScreenBackground { MindmapScreen(route.noteId, nav) }
                             }
                             entry<Route.PdfList> {
                                 ScreenBackground { PdfListScreen(nav, showSnackbar) }
