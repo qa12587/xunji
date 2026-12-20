@@ -297,12 +297,15 @@ fun TableEditorDialog(
             }
 
             // —— 底栏四颗：增删行列 ——
+            // ⚠️ 不能用 horizontalScroll（用户反馈「两边的距离改成一样」）：
+            // 横向滚动容器把内容**左对齐**，内容比容器窄时富余的空白全堆在右边
+            // ⇒ 左边 16dp、右边 16dp+富余，看着就是「左贴、右空」。
+            // 改成逐项居中（spacedBy 的第二个参数是对齐方式）：两边留白自然相等。
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
                     .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = barBottom),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
             ) {
                 TablePill(text = "添加行") { addRow() }
                 TablePill(text = "添加列") { addCol() }
