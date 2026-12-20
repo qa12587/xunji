@@ -78,9 +78,6 @@ fun TableEditorDialog(
 ) {
     val cs = MiuixTheme.colorScheme
     val haptics = LocalXunjiHaptics.current
-    // 格子宽度：memo-notes 用 132dp；这里 120dp，三列正好铺满 394dp 的屏
-    val cellW = 120.dp
-    val cellMinH = 46.dp
 
     val rows = remember(initial) {
         mutableStateListOf<List<String>>().apply { addAll(initial) }
@@ -91,6 +88,13 @@ fun TableEditorDialog(
     var aligns by remember(initial) {
         mutableStateOf(initialAligns.toList())
     }
+
+    // 格子宽度：**按可用宽度自适应**（不再写死 120dp）。
+    // 写死时三列 360dp 会被父容器压到 336dp（实测），右边留一条缝、看着「表格没撑满」。
+    // 现在按「屏宽 − 左右 16dp 内距 − 边框」平摊给每列。
+    val screenDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val cellW = (((screenDp - 32f - 2f) / cols).coerceAtLeast(72f)).dp
+    val cellMinH = 46.dp
 
     /** 取某一列的对齐（越界兜底为「左」）。 */
     fun alignAt(c: Int): TableAlign = aligns.getOrElse(c) { TableAlign.Left }

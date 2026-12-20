@@ -439,7 +439,11 @@ fun XunjiApp() {
             // 这里补一层透明 Scaffold，弹层由它承载（在 Scaffold 内部最后绘制，自然压过底栏）。
             // contentWindowInsets 传 0：外层不消费任何窗口 insets，页面自己的状态栏/导航栏避让不受影响。
             Scaffold(
-                containerColor = Color.Transparent,
+                // ⚠️ 这里必须给**不透明**底色（而不是 Transparent）：
+                // 传 Transparent 时，状态栏那一整条露不出任何实体色 ——
+                // 实测截图里那里是一条 RGB(97,97,97) 的灰带（页面是 242,242,244），
+                // 也就是用户说的「状态栏没沉浸」。铺上页面底色后，状态栏区域与页面同色。
+                containerColor = MiuixTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
             ) { _ ->
             Box(modifier = Modifier.fillMaxSize()) {

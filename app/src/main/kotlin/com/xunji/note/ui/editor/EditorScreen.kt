@@ -581,7 +581,9 @@ fun EditorScreen(
      * 不影响「各列同宽」这个性质（见 util/TableText.kt 里 renderTable 的说明）。
      */
     val tableTargetUnits = remember(cfgWidthDp, note.bodySizeIndex) {
-        val unitDp = (17f * bodySizeOf(note.bodySizeIndex) * 0.6f).coerceAtLeast(4f)
+        // 0.62 是**实测校准**值：本机默认档（17sp）下 1 个单位渲染 10.55dp = 0.62em。
+        // 用 0.6 会多补 1 个单位，表格比正文内容区宽约 9dp（左右都溢出、看着不齐）。
+        val unitDp = (17f * bodySizeOf(note.bodySizeIndex) * 0.62f).coerceAtLeast(4f)
         ((cfgWidthDp - 44f) / unitDp).toInt().coerceIn(16, 72)
     }
     /** 点正文某处：落在表格里就开编辑器。返回是否命中。 */
@@ -1058,7 +1060,10 @@ fun EditorScreen(
         extraRecordSignal = {
             title.length * 1_000f + content.length * 10f + todos.size * 1_000_000f
         },
-        containerColor = Color.Transparent,
+        // 铺**不透明**底色（而不是 Transparent）：
+        // 状态栏区域要有实体底色才叫沉浸 —— 实测传 Transparent 时那里是一条灰带。
+        // 底色用编辑器自己的页面色（没选颜色时＝页面底色，选了颜色时＝那个颜色）。
+        containerColor = pageBackground,
     ) { padding ->
         // 笔记底色铺满整个页面（含状态栏区域与屏幕底部，四周不留灰边）
         Box(
@@ -3459,12 +3464,14 @@ private fun DrawScope.drawTableGrid(
             size = Size(right - left, (headBottom - top).coerceAtLeast(0f)),
         )
 
-        // ② 竖线：整块**通高**（从上到下一条到底），位置用共用的列边界
+        // ② 竖线：整块**通高**（从上到下一条到底）。
+        //    位置**均匀分割**（而不是取各列 `|` 的实测 x）：单元格已经按等宽补齐，
+        //    等宽字体下每列视觉宽度本来就相同 —— 均匀分割比逐字符 measured x 更贴合，
+        //    也不会因为某个字符的边距误差让某一列显得更宽。
+        val colW = (right - left) / cols
         for (i in 0 until cols) {
-            val x = bounds[i]
-            if (x.isFinite()) {
-                drawLine(lineColor, Offset(x, top), Offset(x, bottom), strokeWidth = strokePx)
-            }
+            val x = left + colW * i
+            drawLine(lineColor, Offset(x, top), Offset(x, bottom), strokeWidth = strokePx)
         }
 
         // ③ 横线：每行行顶 + 一条底线，横跨整表宽度。
