@@ -89,6 +89,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -107,6 +108,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -2104,6 +2106,26 @@ fun EditorScreen(
                                 )
                             }
                         } else {
+                            // —— 顶栏右侧：查找与替换 · 分享 · 更多 ——
+                            // 查找与替换：用户要求从「更多」菜单里挪出来，放到顶栏、**分享的左边**。
+                            // 与底栏/菜单共用同一份动作（runAction），所以行为不变。
+                            IconButton(
+                                onClick = {
+                                    haptics.tap()
+                                    runAction("find")
+                                },
+                                backgroundColor = Color.Transparent,
+                                minWidth = 40.dp,
+                                minHeight = 40.dp,
+                            ) {
+                                Icon(
+                                    imageVector = MiuixIcons.Symbol.Search.toImageVector(),
+                                    contentDescription = "查找与替换",
+                                    modifier = Modifier.size(24.dp),
+                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
                             // —— 分享 / 更多 —— 常驻（这两颗一起显示） ——
                             IconButton(
                                 onClick = {
@@ -2122,12 +2144,23 @@ fun EditorScreen(
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
-                            // 这颗「更多」外面包一层 Box —— 它就是「笔记操作」浮层菜单的**锚点**：
-                            // Popup 的 alignment 是按**紧邻的父布局**算的，所以菜单必须和按钮同处一个 Box，
-                            // 它才会贴着这颗按钮弹出（右上角对齐，见下面的 XunjiPopupMenu）。
-                            // ⚠️ 别把这层 Box 去掉、或者把 Popup 提到顶栏那一层 ——
-                            // 那样菜单会按整条顶栏定位，跑到屏幕左边去。
-                            Box {
+                            // 这颗「更多」外面包一层 Box —— 它就是「笔记操作」浮层菜单的**锚点**。
+                            // 量一次自己的窗口矩形交给菜单去算位置（为什么不能靠 Popup 自己对齐，
+                            // 见下面那段注释）。矩形变了会自动重组，菜单位置跟着走。
+                            var menuAnchorRect by remember { mutableStateOf<IntRect?>(null) }
+                            Box(
+                                modifier = Modifier.onGloballyPositioned { coords ->
+                                    // boundsInWindow() 给的是浮点 Rect，转成整数 IntRect（按像素取整）
+                                    val r = coords.boundsInWindow()
+                                    val rect = IntRect(
+                                        r.left.roundToInt(),
+                                        r.top.roundToInt(),
+                                        r.right.roundToInt(),
+                                        r.bottom.roundToInt(),
+                                    )
+                                    if (rect != menuAnchorRect) menuAnchorRect = rect
+                                },
+                            ) {
                             IconButton(
                                 onClick = {
                                     haptics.tap()
@@ -2146,16 +2179,15 @@ fun EditorScreen(
                             }
 
                             // —— 笔记操作：右上角浮层菜单 ——
-                            // 贴在「更多」这颗按钮下面、右端对齐、点卡片外收起。
-                            // 定位交给 Compose 原生 Popup 的 alignment（相对**紧邻的父布局**，
-                            // 也就是上面那层 Box）—— 之前用 miuix 的 OverlayListPopup，
-                            // 它按「自己那个占位 Spacer 的父布局 + 宿主窗口原点」换算，实机偏左约 30dp，
-                            // 且渲染在根 Scaffold 的独立层上、入场还跑一遍裁切动画，会顿。
-                            // 详见 ui/components/XunjiPopupMenu.kt。
-                            // 每行仍是「图标 + 文字（+ 小字）」—— **图标保留**；
-                            // 删除类操作按全软件惯例标红。
+                            // 位置由**量出来的锚点矩形**（上面那层 Box 的 boundsInWindow）决定：
+                            // 右端与「更多」这颗按钮右端对齐，纵向从按钮下方 6dp 开始。
+                            // ⚠️ 不要再用 Popup 的 alignment 定位：实测 androidx 把锚点尺寸按 0 处理
+                            // （AlignmentOffsetPositionProvider 里用的是 anchorBounds.size，
+                            //  而实机给到的是「位置在按钮左上、尺寸为 0」的矩形），
+                            // 结果向右对齐变成了「贴在按钮左边缘」，整整偏左一个按钮宽。
                             XunjiPopupMenu(
                                 show = showSheet,
+                                anchorRect = menuAnchorRect,
                                 onDismissRequest = { showSheet = false },
                             ) {
                                 // 内容按「笔记操作」的配置渲染（显示 / 隐藏 / 排序）。
@@ -2664,7 +2696,10 @@ private data class EditorSnapshot(
  */
 internal val editorActionIds = listOf(
     // —— 默认在「笔记操作」面板里 ——
-    "star", "table", "draw", "record", "camera", "find", "history",
+    // ⚠️ 这里**没有** "find"（查找与替换）：它 2026-12-20 起钉在编辑器顶栏「分享」左边，
+    // 不再参与菜单/底栏的显示与排序 —— 与当年「撤销/重做」从底栏收进顶栏同一套口径
+    // （见 EditorScreen 顶栏那段）。动作本身还在（runAction("find")）。
+    "star", "table", "draw", "record", "camera", "history",
     "pdf", "html", "mindmap", "duplicate", "delete", "todo", "reminder", "calendar", "folder", "tag",
     // —— 默认在编辑器底栏那几颗 ——
     "style", "pin", "image",
