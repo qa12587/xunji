@@ -178,7 +178,7 @@ fun NotePrefsScreen(nav: Navigator, showSnackbar: (String) -> Unit) {
                         AppLog.info("版本", if (on) "版本历史：已开启" else "版本历史：已关闭")
                     },
                     title = "版本历史",
-                    summary = smallHint(settings, "编辑时自动留版本，改坏了能退回；每篇最多 30 个"),
+                    summary = smallHint(settings, "编辑时自动留版本，改坏了能退回；每篇最多 30 个（默认关闭）"),
                 )
             }
 

@@ -35,10 +35,30 @@ class NoteRepository(context: Context) {
         scope.launch {
             _notes.value = store.loadNotes()
             _folders.value = store.loadFolders()
-            _settings.value = store.loadSettings()
+            _settings.value = migrateSettings(store.loadSettings())
             _revisions.value = store.loadRevisions()
             _fonts.value = store.listFonts()
         }
+    }
+
+    /**
+     * 设置的一次性迁移（按 [AppSettings.settingsSchema] 逐版推进，改完立刻落盘，只跑一次）。
+     *
+     * 场景：改某个设置的**默认值**。因为设置是全字段落盘的，老机器里存的是旧默认值，
+     * 光改 [AppSettings] 的默认值它们不会变 —— 必须在这里显式改一次。
+     */
+    private fun migrateSettings(loaded: AppSettings): AppSettings {
+        var next = loaded
+        if (next.settingsSchema < 1) {
+            // v1（2026-12-20）：「版本历史」改为默认关闭。
+            // 老存档里带的是旧默认值 true，这里一次性关掉（想开在「设置 → 笔记与提醒」里打开）。
+            next = next.copy(revisionEnabled = false, settingsSchema = 1)
+        }
+        if (next != loaded) {
+            runCatching { store.saveSettings(next) }
+            AppLog.info("设置", "设置已迁移到 v${next.settingsSchema}（版本历史默认关闭）")
+        }
+        return next
     }
 
     // ---------- 查询 ----------

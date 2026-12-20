@@ -224,8 +224,18 @@ data class AppSettings(
     val lastRestoreAt: Long = 0L,
     // 横滑选行（对齐一加笔记的手势）：0 = 关闭，1 = 选中一行，2 = 选中整段（到空行为止）
     val swipeLineSelectMode: Int = 1,
-    // 笔记版本历史：编辑时自动留版本，改坏了能退回去
-    val revisionEnabled: Boolean = true,
+    // 笔记版本历史：编辑时自动留版本，改坏了能退回去。
+    // ⚠️ **默认关闭**（2026-12-20 用户要求）：它会给每次编辑都存一份快照，
+    // 对「只想记点东西」的人是纯负担；要用的去「设置 → 笔记与提醒」里自己打开。
+    val revisionEnabled: Boolean = false,
+    /**
+     * 设置结构的版本号，只用来做**一次性迁移**（0 = 早期存档）。
+     *
+     * 为什么需要它：设置是**全字段落盘**的（[NoteStore.json] 里 `encodeDefaults = true`），
+     * 所以「只改代码里的默认值」对**已经装过的机器完全无效** —— 存档里早写死了旧默认值。
+     * 以后每次改默认值，就把这个号 +1，并在 [NoteRepository.migrateSettings] 里补一段。
+     */
+    val settingsSchema: Int = 0,
     // 划词浮层的位置：false = 贴屏幕底部（默认，跟一加笔记一样），
     // true = 浮在选中那段文字的上方（跟着选区走）
     val selectionBarFollowSelection: Boolean = false,
