@@ -6,6 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -89,6 +92,12 @@ fun TableEditorDialog(
         mutableStateOf(initialAligns.toList())
     }
 
+    // 底部留白：取「导航条 inset」与 32dp 的较大值。
+    // 实测本机（手势导航）上报的 inset 是 0 ⇒ 原来那排按钮底边离屏幕只剩 10dp，
+    // 已经压在手势区里了（用户要求「往上抬一些」）。给个下限就不会再贴边。
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val barBottom = maxOf(navBottom, 32.dp)
+
     // 格子宽度：**按可用宽度自适应**（不再写死 120dp）。
     // 写死时三列 360dp 会被父容器压到 336dp（实测），右边留一条缝、看着「表格没撑满」。
     // 现在按「屏宽 − 左右 16dp 内距 − 边框」平摊给每列。
@@ -171,7 +180,8 @@ fun TableEditorDialog(
                 .heightIn(min = 320.dp)
                 .background(cs.background)
                 .statusBarsPadding()
-                .navigationBarsPadding()
+                // 导航条的让位交给底部那排按钮的 barBottom（maxOf(inset, 32dp)），
+                // 这里不再叠一次，否则两处相加会偏高。
                 .imePadding(),
         ) {
             // —— 顶栏：删除表格（最左）· 表格 · 完成 ——
@@ -291,7 +301,7 @@ fun TableEditorDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = barBottom),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 TablePill(text = "添加行") { addRow() }
