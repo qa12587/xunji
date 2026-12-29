@@ -2,14 +2,20 @@ package com.xunji.note.ui.editor
 
 import top.yukonga.miuix.kmp.icon.symbol.Redo
 import top.yukonga.miuix.kmp.icon.symbol.Undo
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import android.os.Build
 import com.xunji.note.util.NoteShare
+import com.xunji.note.util.NoteSnapshot
 import com.xunji.note.util.formatFull
+import com.xunji.note.util.formatFriendly
 import top.yukonga.miuix.kmp.icon.symbol.AlarmMuted
+import top.yukonga.miuix.kmp.icon.symbol.CollapseList
 import top.yukonga.miuix.kmp.icon.symbol.Alarm
 import top.yukonga.miuix.kmp.icon.symbol.Schedule
+import com.xunji.note.data.ReminderRepeat
 import com.xunji.note.util.ReminderScheduler
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.squircle.squircleBackground
@@ -24,11 +30,22 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import com.xunji.note.ui.components.LocalBackdropDisabled
+import com.xunji.note.ui.components.solidContainerColor
 import androidx.compose.foundation.horizontalScroll
 import com.xunji.note.ui.components.LocalXunjiHaptics
+import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.xunji.note.ui.components.LocalPageBackdrop
+import com.xunji.note.ui.material.LocalUseCouiBlur
 import com.xunji.note.ui.material.LocalXunjiMaterialLevel
 import com.xunji.note.ui.material.XunjiMaterial
 import com.xunji.note.ui.material.xunjiGlass
@@ -43,7 +60,11 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -74,10 +95,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -92,16 +122,22 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
@@ -126,6 +162,10 @@ import com.xunji.note.ui.components.ConfirmButtons
 import com.xunji.note.ui.components.XunjiDatePickerDialog
 import com.xunji.note.ui.components.XunjiTimePickerDialog
 import com.xunji.note.ui.components.SettingsCard
+import com.xunji.note.ui.components.LocalSmallTextPolicy
+import com.xunji.note.ui.components.SMALL_TEXT_BAR_EDITOR
+import com.xunji.note.ui.components.SMALL_TEXT_BAR_SELECTION
+import com.xunji.note.ui.components.XunjiInlineSheet
 import com.xunji.note.ui.components.EmptyHint
 import com.xunji.note.ui.components.XunjiHandwriteIcon
 import com.xunji.note.ui.components.SystemTextToolbarHidden
@@ -171,6 +211,7 @@ import top.yukonga.miuix.kmp.icon.symbol.PasteEditPoint
 import top.yukonga.miuix.kmp.icon.symbol.Pause
 import top.yukonga.miuix.kmp.icon.symbol.Read
 import top.yukonga.miuix.kmp.icon.symbol.SelectAll
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.EditSubtitle
 import top.yukonga.miuix.kmp.icon.symbol.Folder
@@ -186,6 +227,8 @@ import top.yukonga.miuix.kmp.icon.symbol.Photos
 import top.yukonga.miuix.kmp.icon.symbol.Pin
 import top.yukonga.miuix.kmp.icon.symbol.Unpin
 import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.ListView
+import top.yukonga.miuix.kmp.icon.symbol.Tasks
 import top.yukonga.miuix.kmp.icon.symbol.Remove1
 import top.yukonga.miuix.kmp.icon.symbol.ExpandLess
 import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
@@ -203,11 +246,16 @@ import com.xunji.note.util.TableAlign
 import com.xunji.note.util.TableRowSpan
 import com.xunji.note.util.tableMarkOffsets
 import com.xunji.note.util.tableRowSpans
+import com.xunji.note.util.unitsOf
 import com.xunji.note.util.allTableRanges
 import com.xunji.note.util.defaultTable
 import com.xunji.note.util.findTableAt
+import com.xunji.note.util.TablePxMetrics
 import com.xunji.note.util.renderTable
-import com.xunji.note.util.reflowTables
+import com.xunji.note.util.compactTables
+import com.xunji.note.util.dividerAligns
+import com.xunji.note.util.tableBlankOffsets
+import com.xunji.note.util.renderTablePx
 import com.xunji.note.util.MAX_RECORD_MS
 import com.xunji.note.ui.components.NoteAudioRow
 import com.xunji.note.ui.components.DrawingBoardDialog
@@ -228,11 +276,36 @@ import androidx.compose.foundation.text.KeyboardActions
 import com.xunji.note.ui.components.TagChip
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.icon.symbol.Bookmark
+import top.yukonga.miuix.kmp.icon.symbol.Document
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import com.xunji.note.ui.components.TagEditorPanel
+import com.xunji.note.ui.components.DoodleStrokeEraserIcon
 import androidx.compose.runtime.DisposableEffect
 
+/** 编辑器的一份历史快照（撤销/重做的最小单位）。 */
+private data class EditorSnapshot(
+    val title: String,
+    val content: String,
+    val todos: List<com.xunji.note.data.TodoItem>,
+    /**
+     * 图片 / 录音附件也要在快照里（2026-12-24）——
+     * 原先只存三个文本字段，于是「插入图片」撤不回来，同一颗撤销按钮一半能用一半不能用。
+     */
+    val images: List<String> = emptyList(),
+    val audios: List<String> = emptyList(),
+    /**
+     * 记下这一版的光标/选区（-1 = 没记）。
+     *
+     * 撤销之后把人甩到文末是很糟的手感 —— 长文里撤销一下就得重新找位置。
+     * 恢复光标位置才算真的「回到刚才那一刻」。
+     */
+    val selStart: Int = -1,
+    val selEnd: Int = -1,
+)
+
+// ⚠️ 这两个注解属于下面的 EditorScreen：之前一次改写把它们错位到了 data class 头上，
+//    结果 data class 被当成「带 @Composable 的类」而失效（EditorSnapshot 全线报未解析）。
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditorScreen(
@@ -272,25 +345,8 @@ fun EditorScreen(
      * 必须**放在最前面** —— 下面播种正文时就要用它重排表格。
      */
     val cfgWidthDp = LocalConfiguration.current.screenWidthDp
-    val tableTargetUnits = remember(cfgWidthDp, note.bodySizeIndex) {
-        // 0.62 是**实测校准**值：本机默认档（17sp）下 1 个单位渲染 10.55dp = 0.62em。
-        // 默认档算出 33 个单位 ≈ 348dp，与正文内容宽（349.8dp）几乎相等 ——
-        // 也就是**和表格编辑器里那张一样大**（用户要求「外面的表格改成和里面的一样大」）。
-        val unitDp = (17f * bodySizeOf(note.bodySizeIndex) * 0.62f).coerceAtLeast(4f)
-        ((cfgWidthDp - 44f) / unitDp).toInt().coerceIn(16, 72)
-    }
-    /**
-     * 正文状态。**播种时就把表格重排到当前宽度**：
-     *
-     * 表格的补宽空格是**写在正文文本里**的（插入/编辑那一刻算一次），
-     * 所以老笔记里的表格还停留在当初那串空格（用户那张只有约 55% 宽）。
-     * 之前我把它放在后面的 `LaunchedEffect` 里做 —— 那依赖效果的执行顺序，不可靠；
-     * 改成**播种时就算好**，打开笔记一定是最新宽度。
-     *
-     * 重排只增删空格：单元格内容与对齐信息都不动（见 util/TableText.kt 的 reflowTables）。
-     */
     val contentValueState = remember(noteId) {
-        mutableStateOf(TextFieldValue(reflowTables(note.content, tableTargetUnits)))
+        mutableStateOf(TextFieldValue(note.content))
     }
     var contentValue by contentValueState
     val content = contentValue.text
@@ -302,6 +358,11 @@ fun EditorScreen(
     var todos by remember(noteId) { mutableStateOf(note.todos) }
     var showSheet by remember { mutableStateOf(false) }
     var showFolderSheet by remember { mutableStateOf(false) }
+    // 「移动到」面板里的**新建**（2026-12-26 与主页那个面板统一口径）：
+    // 面板里直接建一个文件夹，建完把当前这条笔记放进去 ——
+    // 不用先退出去「文件夹管理」建好再回来。
+    var showNewFolder by remember(noteId) { mutableStateOf(false) }
+    var newFolderName by remember(noteId) { mutableStateOf("") }
     // 分享笔记（小米那套）单独成一层
     var showShareSheet by remember { mutableStateOf(false) }
     // 底栏上哪颗「分组」按钮正开着（插入 / 导出）—— 开着就在按钮上方弹小菜单
@@ -316,12 +377,31 @@ fun EditorScreen(
     val imeVisible = imeInsets.getBottom(imeDensity) > 0
 
     var reminderStep by remember(noteId) { mutableIntStateOf(0) }
+    // 「删除这条笔记」的确认开关（见 runAction 的 delete 分支）
+    var confirmDelete by remember(noteId) { mutableStateOf(false) }
     var reminderYear by remember(noteId) { mutableIntStateOf(0) }
     var reminderMonth by remember(noteId) { mutableIntStateOf(1) }
     var reminderDay by remember(noteId) { mutableIntStateOf(1) }
+    // 时间滚轮的初值：**由打开提醒时那一刻算出来**（已有提醒沿用它，否则「一小时后」）。
+    // 以前时间滚轮写死 9:00 —— 选「今天」就会得到一个过去的时间，结果什么都保存不上。
+    var reminderHour by remember(noteId) { mutableIntStateOf(9) }
+    var reminderMinute by remember(noteId) { mutableIntStateOf(0) }
+    // 提醒的重复方式（ReminderRepeat）。点「设置提醒」时按这条笔记当前的值带出来
+    // （只在「已有一条还没到点的提醒」时才沿用，否则回到「不重复」）。
+    var reminderRepeat by remember(noteId) { mutableIntStateOf(0) }
     var showStyleSheet by remember { mutableStateOf(false) }
+    // 大纲面板开关（见 runAction 的 outline 分支）
+    var showOutline by remember(noteId) { mutableStateOf(false) }
     var previewImage by remember { mutableStateOf<String?>(null) }
-    var savedAt by remember { mutableStateOf(0L) }
+    /**
+     * 最近一次保存时刻。
+     *
+     * ⚠️ **刻意是普通变量，不是 Compose state**（2026-12-23）：
+     *    它**没有任何 UI 消费者**（只有排查用的探针读它），
+     *    但每轮自动保存都写一次 ⇒ 白白多触发一轮重组，
+     *    在「重组本来就多」的编辑器里是实打实的放大器。
+     */
+    var savedAt = 0L
     // 待办编辑：正在编辑的那一行（决定要不要露出右侧的 ×）、以及刚新增待聚焦的行
     var focusedTodoId by remember(noteId) { mutableStateOf<String?>(null) }
     var pendingFocusTodoId by remember(noteId) { mutableStateOf<String?>(null) }
@@ -332,9 +412,82 @@ fun EditorScreen(
     val haptics = LocalXunjiHaptics.current
     // 底部悬浮工具栏是页面内容的一部分（画在正文之后、但仍在页面内容层里面），
     // 所以它不能采「本页内容层」，否则又变成自我引用 —— 这里单独给正文录一层。
-    val bodyBackdrop = rememberLayerBackdrop()
-    // 正文层的重录判据探针（同 EditorScreen 的其它状态一样，只在绘制期读写）
-    val bodyRecordProbe = remember { FloatArray(1) }
+    // ⚠️ **录制分辨率降到一半**（2026-12-23）：这层只被玻璃采样（采来就是模糊用的），
+    //    降采样观感上看不出，但缓冲面积直接降到 1/4 ——
+    //    3691px 的正文层从 ~16MB 降到 ~4MB，反复录制也不再顶爆 native 内存。
+    //    （softglass 的 recordScale 注释：纯采样层可降到 1 以下省 blit 面积。）
+    val bodyBackdrop = rememberLayerBackdrop(recordScale = 0.5f)
+    /**
+     * **这层采样要不要录**（2026-12-23 修「行数一多就闪退」的根因）。
+     *
+     * 正文外面挂着 `layerBackdrop(bodyBackdrop)`，它把**整页正文**录成一张离屏图层：
+     * 内容行数越多，这张图层越大。而它原先**没有任何材质门控** ——
+     * 材质选「无材质」时，根本没有玻璃表面会来采样它，却仍在逐帧录制，
+     * 纯烧 native 内存（native 分配失败 = native abort，Java 侧一无所知，
+     * 这正是「闪退却没有任何崩溃记录」的原因）。
+     *
+     * 现在只在**材质真的启用**时才挂这一层；无材质时彻底不录。
+     */
+    val bodyLayerNeeded = XunjiMaterial.enabled(LocalXunjiMaterialLevel.current)
+    // 正文层的重录节流状态（只在绘制期读写，绝不能是 Compose state）
+    // [0] 上次的重录信号；[2] 上次录制时间（ms，做节流用）
+    val bodyRecordProbe = remember { FloatArray(3) }
+    /**
+     * 正文层「要不要重录」的谓词 —— **必须是 remember 出来的稳定实例**。
+     *
+     * 原因见下面 layerBackdrop 调用处的长注释：softglass 按**引用**比较 mustRecord，
+     * 每次重组新建 lambda 都会让它 `update()` → 强制重录。这里 remember 住之后，
+     * 重组不再触发重录，重录只由「滚动刻度 / 内容长度」真正变化驱动。
+     * （lambda 里要用的「内容长度」用 rememberUpdatedState 带进去，保证读到最新值。）
+     */
+    val bodySignalState = rememberUpdatedState(title.length * 1_000f + content.length * 10f)
+    val bodyMustRecord: () -> Boolean = remember {
+        {
+            val signal = xunjiScrollTick(scrollState) + bodySignalState.value
+            // 最小重录间隔 60ms：滚动时别逐帧重录（模糊本身有滞后感，肉眼无差别），
+            // 重录频率降到 1/4，配合 recordScale=0.5 一起压内存峰值。
+            val nowMs = System.nanoTime() / 1_000_000L
+            val mayRecord = nowMs - bodyRecordProbe[2] >= 60f
+            if (signal != bodyRecordProbe[0] && mayRecord) {
+                bodyRecordProbe[0] = signal
+                bodyRecordProbe[2] = nowMs.toFloat()
+                true
+            } else {
+                false
+            }
+        }
+    }
+    // ⚠️ 布局回调（`onTextLayout`）里**绝不能写 Compose state**（2026-12-23 血泪）：
+    //    state 一旦在布局回调里被写 ⇒ 触发重组 ⇒ 再布局 ⇒ 再写 ⇒ **无限循环**，
+    //    表现是「内容一多就闪退」，而崩点落在录制层，很容易被误判成「那张图太大」。
+    //    排查期这里挂过一个自增计数器（普通 IntArray），现已撤掉。
+    /**
+     * 给「底栏 / 面板」用的采样源：**不录的时候就传 null**。
+     *
+     * 为什么必须跟着一起 null（2026-12-23）：`xunjiBarSurface(backdrop)` 在
+     * `backdrop != null` 且材质启用时会走 `drawBackdrop`（真去采样那张可能为空的层，
+     * 观感是黑的/花的）；传 `null` 才会走兜底分支铺实色。
+     */
+    val barBackdrop = if (bodyLayerNeeded) bodyBackdrop else null
+    /**
+     * **长内容时强制走 COUI 样式的渐进模糊**（2026-12-23 定案，见文件顶部说明）。
+     *
+     * 用户实测：「和顶栏渐进式模糊有关，关了就没啥事」——崩的是**默认样式（AGSL）**那条。
+     * 而项目里本来就有第二套实现（COUI：两遍高斯，不编译自定义着色器）。
+     * 所以这里不砍功能，改为**按长度自动选实现**：
+     *  · 短内容 → 默认样式（AGSL，观感最好）；
+     *  · 长内容 → COUI 样式（**仍然有渐进模糊**，只是不走着色器）。
+     * 设置里的「顶栏渐进式模糊」总开关语义不变。
+     */
+    /**
+     * 内容是否长到「顶栏渐进模糊会把 App 弄崩」。
+     *
+     * 依据（2026-12-23 用户实测）：「和顶栏渐进式模糊有关，关了就没啥事」。
+     * 长内容时**只关这一条模糊带**（顶栏铺实色），其余材质照旧。
+     */
+    // ⚠️ 这里原本有一条「内容长到一定程度就不启用顶栏模糊带」的闸门（[longContentNoBlur]）——
+    //    2026-12-23 已撤除：它治的是症状（不崩了，但长文档再没有渐进模糊），
+    //    真因是「采样层没裁边界」，已在 XunjiPage / XunjiApp 的 layerBackdrop 前加 clipToBounds 修掉。
 
     // —— 划词浮层（本地那排）用到的状态 ——
     // 浮层的「格式」排是否展开
@@ -367,7 +520,17 @@ fun EditorScreen(
     // 这台机器到底能不能朗读（没有引擎 / 没有中文语音包时给用户明确指引）
     // 2026-12-19 17:48 日志确诊：默认引擎=null、中文可用性=-2 → 本机没装任何 TTS 引擎，
     // 这不是应用的 bug，但得让用户知道去哪儿装。
-    var ttsUnusable by remember(noteId) { mutableStateOf(false) }
+    /**
+     * 本机**真的没有任何语音引擎**（= 一个都列举不出来）。
+     *
+     * ⚠️ 2026-12-21 修「明明有语音引擎为啥说没有」：这个判据依赖清单里的 `<queries>`
+     * （Android 11+ 的包可见性限制），不声明的话 defaultEngine / engines 一律为空 → 误判。
+     * 另外它**只**表示「没有引擎」，中文语音包缺失不算（那是另一个问题，见下面的注释）。
+     */
+    var ttsNoEngine by remember(noteId) { mutableStateOf(false) }
+    // 划词浮层末尾那颗「更多 ⋮」的小菜单开着没有（换排/收起浮层时一并关掉）
+    var selectionMoreOpen by remember(noteId) { mutableStateOf(false) }
+    LaunchedEffect(formatMode, formatMoreMode) { selectionMoreOpen = false }
     var showTtsHelp by remember(noteId) { mutableStateOf(false) }
     // 初始化回调里要拿到引擎：回调是异步的，用这个兜底持有（不依赖赋值顺序）
     val ttsHolder = remember(noteId) { arrayOfNulls<TextToSpeech>(1) }
@@ -404,27 +567,30 @@ fun EditorScreen(
                     AppLog.warn("朗读", "朗读出错 code=$errorCode（$utteranceId）")
                 }
             })
-            // 没有任何引擎（defaultEngine == null）说明本机压根没装 TTS 服务
-            if (e.defaultEngine == null) {
-                ttsUnusable = true
-                AppLog.warn("朗读", "本机没有任何可用的语音引擎（defaultEngine=null）")
+            // 真正的「本机没有任何引擎」：defaultEngine 为空**且**一个引擎都列举不出来。
+            // ⚠️ 这条判据要靠清单里的 <queries> 才准（Android 11+ 的包可见性限制，
+            //    没声明的话两个值恒为空 → 会误报「没有语音引擎」，见 AndroidManifest 的注释）。
+            val engineCount = e.engines?.size ?: 0
+            ttsNoEngine = e.defaultEngine == null && engineCount == 0
+            if (ttsNoEngine) {
+                AppLog.warn("朗读", "本机没有任何可用的语音引擎（defaultEngine=null 且列举为空）")
             }
             // 先按中文设；设不上就退回系统默认语言，并把两项结果都记下来
             val zh = e.setLanguage(Locale.SIMPLIFIED_CHINESE)
             AppLog.info(
                 "朗读",
-                "引擎就绪：默认引擎=${e.defaultEngine}｜引擎数=${e.engines?.size ?: 0}" +
+                "引擎就绪：默认引擎=${e.defaultEngine}｜引擎数=$engineCount" +
                     "｜中文可用性=$zh（2=完全可用 1=仅语言 0=仅语言区 -1=缺数据 -2=不支持）",
             )
             if (zh == TextToSpeech.LANG_MISSING_DATA || zh == TextToSpeech.LANG_NOT_SUPPORTED) {
+                // ⚠️ 中文语音包缺失**只是「这个语言读不出来」**，不等于没有引擎 ——
+                //    以前这里顺手把不可用标记置 true，于是哪怕 speak() 已经成功提交，
+                //    也会弹「这台手机没有语音引擎」（用户截图就是这一条）。现在只记日志 + 退回默认语言。
                 val fallback = e.setLanguage(Locale.getDefault())
-                ttsUnusable = true
                 AppLog.warn(
                     "朗读",
                     "中文语音包不可用（$zh），已退回系统默认语言（结果=$fallback）",
                 )
-            } else {
-                ttsUnusable = false
             }
         }
         ttsHolder[0] = engine
@@ -442,7 +608,11 @@ fun EditorScreen(
     // 以「标题+正文+清单」为一份快照，输入停顿 600ms 记一次；撤销/重做就是在这串快照里前后移动。
     val undoStack = remember(noteId) { mutableStateListOf<EditorSnapshot>() }
     val redoStack = remember(noteId) { mutableStateListOf<EditorSnapshot>() }
-    var lastSnapshot by remember(noteId) { mutableStateOf(EditorSnapshot(note.title, note.content, note.todos)) }
+    var lastSnapshot by remember(noteId) {
+        mutableStateOf(
+            EditorSnapshot(note.title, note.content, note.todos, note.images, note.audios),
+        )
+    }
     var applyingHistory by remember(noteId) { mutableStateOf(false) }
     val canUndo = undoStack.isNotEmpty()
     val canRedo = redoStack.isNotEmpty()
@@ -450,17 +620,41 @@ fun EditorScreen(
     fun applySnapshot(snapshot: EditorSnapshot) {
         applyingHistory = true
         title = snapshot.title
-        contentValue = TextFieldValue(snapshot.content, TextRange(snapshot.content.length))
+        // 恢复这一版的光标/选区；没记过（老路径）才退回文末。
+        // 夹进新内容长度：内容可能变短了，越界会让 TextField 抛异常。
+        val len = snapshot.content.length
+        val sel = if (snapshot.selStart >= 0) {
+            TextRange(
+                snapshot.selStart.coerceIn(0, len),
+                snapshot.selEnd.coerceIn(0, len),
+            )
+        } else {
+            TextRange(len)
+        }
+        contentValue = TextFieldValue(snapshot.content, sel)
         todos = snapshot.todos
+        // 附件也一起回去（否则「撤销插入图片」看着像没生效）
+        repo.setImages(noteId, snapshot.images)
+        repo.setAudios(noteId, snapshot.audios)
     }
 
-    LaunchedEffect(noteId, title, content, todos) {
+    // ⚠️ key 里带上 `note.images` / `note.audios`：插图片、录音也算一次「改动」，
+    //    不带的话这两类操作根本进不了快照（撤销按钮对它们是死的）。
+    LaunchedEffect(noteId, title, content, todos, note.images, note.audios) {
         if (applyingHistory) {
             applyingHistory = false
             return@LaunchedEffect
         }
         delay(600)
-        val current = EditorSnapshot(title, content, todos)
+        val current = EditorSnapshot(
+            title = title,
+            content = content,
+            todos = todos,
+            images = note.images,
+            audios = note.audios,
+            selStart = contentValue.selection.min,
+            selEnd = contentValue.selection.max,
+        )
         if (current != lastSnapshot) {
             undoStack.add(lastSnapshot)
             if (undoStack.size > 120) undoStack.removeAt(0)
@@ -591,24 +785,157 @@ fun EditorScreen(
     //  · 用来把它们画成主题色 + 下划线（照着链接的样子画，让人知道可以点）
     //  · 点中链接时直接在外部打开（不消费事件，光标定位照常工作）
     val linkRanges = remember(content) { httpLinkRanges(content) }
+
+    // —— 大纲（2026-12-24）——
+    // 正文里的标题扫成一份目录，点一下跳到那一段。
+    // 正文本来就支持 `# … ######`，只是以前只能靠手翻 —— 长笔记里这是最缺的一块导航。
+    val outlineItems = remember(content) { outlineOf(content) }
+    // 跳转时目标行要停在「顶栏下方的正文可视区顶」，这个让位量在下面
+    // XunjiPage 的 content 里赋值（**只有那个作用域里才有 padding**）。
+    // 这里只是先声明 —— 局部函数只能引用写在它前面的局部变量，而这个值
+    // 偏偏要等到 content 里才算得出来，所以用「先声明、后赋值」这条最直白的路。
+    // 刻意**不用 Compose state**：它只在点击跳转时被读，而组合期写 state 会多引发一轮重组。
+    var outlineTopInsetPx = 0f
     // 表格渲染：把标记藏掉的偏移集合 + 画网格用的行信息（都是内容的纯函数，remember 住）
-    val tableMarks = remember(content) { tableMarkOffsets(content) }
+    // 表格整行都要藏起来（视觉改由代码画，见 drawTableBody）
+    val tableMarks = remember(content) { tableBlankOffsets(content) }
     val tableSpans = remember(content) { tableRowSpans(content) }
+    /**
+     * 分隔行（`| --- |`）的字符范围：它要额外被**压扁**，好让表头灰底只占一行高。
+     *
+     * ⚠️ 依赖 [tableSpans] 而不是 `content`（2026-12-24）：原先这两处各自
+     * `tableRowSpans(content)` 扫了一遍全文 —— 同一个结果算两次。
+     * 长笔记里这属于白白的重复开销，顺成一个 remember 就省掉一整遍扫描。
+     */
+    val tableDividerRanges = remember(tableSpans) {
+        tableSpans.flatten().filter { it.isDivider }.map { it.start until it.end }
+    }
     // 正文里所有表格的区间：点它任意一处就进表格编辑器（对齐 memo-notes 的「点按表格卡片」）
     val tableRanges = remember(content) { allTableRanges(content) }
+
+    // ── 排表用的量尺：先算出「正文字体样式」，再量它下面的空格 / 字宽 ────────────
+    val customFonts by repo.fonts.collectAsState()
+    val bodyFontFamily = rememberNoteFontFamily(
+        fontIndex = note.fontIndex,
+        customFonts = customFonts,
+        fontFile = { name -> repo.fontFile(name) },
+    )
+    val bodyStyle = noteBodyTextStyle(note, bodyFontFamily).copy(color = MiuixTheme.colorScheme.onBackground)
+    val tableMeasurer = rememberTextMeasurer()
+    /** 量一段文本在**正文样式**下有多宽（px）。 */
+    fun pxWidth(s: String): Float = if (s.isEmpty()) {
+        0f
+    } else {
+        tableMeasurer.measure(
+            AnnotatedString(s),
+            style = bodyStyle,
+            maxLines = 1,
+            softWrap = false,
+        ).size.width.toFloat()
+    }
+    /** 一个空格多宽（px）：量「x x」与「xx」的差 —— 行尾空格会被文本布局裁掉，单独量不准。 */
+    /** 一个空格多宽（px）：量「x x」与「xx」的差 —— 行尾空格会被文本布局裁掉，单独量不准。 */
+    val tableSpacePxBase = remember(tableMeasurer, bodyStyle) {
+        (pxWidth("x x") - pxWidth("xx")).coerceAtLeast(0.5f)
+    }
     /**
-     * 目标宽度变了（转屏、改字号）时再重排一次。
-     * 首次进入由上面的**播种**负责，所以这里只要「变了才做」。
+     * **量尺倍率**：把「用 TextMeasurer 量出来的长度」换算成「屏幕上真画出来的长度」。
+     *
+     * 为什么必须有它（2026-12-22 真机截图定案）：量出来的空格宽和真正渲染出来的**对不拢**
+     * —— CJK 字体、自定义字体、以及渲染时那层标记替换都会让两者差一截。
+     * 偏差方向很要命：除数（空格宽）偏小 ⇒ 补的空格变多 ⇒ **整行超出正文宽、折行、网格线消失**
+     * （用户截图里 `列3` 掉到第二行、表格像散了，就是这个）。
+     *
+     * 修正规则：`k ← k × (实测行宽 / 目标行宽)` —— 行太宽就调大 k（除数变大、补的空格变少）。
+     *   ⚠️ 方向别写反：写成 `k × (目标 / 实测)` 是**发散**的（离线验算里 5 轮涨到 10 万 px）。
+     * 离线验算（tools/table_calib_check.py）五种偏差场景全部 2～3 轮收敛。
      */
-    LaunchedEffect(noteId, tableTargetUnits) {
-        if (tableTargetUnits <= 0) return@LaunchedEffect
-        val reflowed = reflowTables(content, tableTargetUnits)
-        if (reflowed != content) {
-            contentValue = TextFieldValue(reflowed, TextRange(0))
-            AppLog.debug("表格", "宽度变化后重排正文表格（目标 $tableTargetUnits 单位）")
-        } else {
-            AppLog.debug("表格", "正文表格宽度已是目标值（$tableTargetUnits 单位），无需重排")
+    var tableScale by remember(noteId, cfgWidthDp, note.bodySizeIndex, note.fontIndex) {
+        mutableFloatStateOf(1f)
+    }
+    /**
+     * ⚠️ 2026-12-22 真机诊断定案：`TextMeasurer` 量出来的空格宽与**正文实际排版用的**
+     * 能差 **2.4 倍**（诊断实测：估 14px、实际每个字符 ≈33px —— CJK 字体下空格是 0.5em，
+     * 而量尺把它算成了比例字体的 0.25em）。空格宽是**除数**，估小就补多空格 ⇒ 行宽冲出去 ⇒
+     * 折行 ⇒ 网格线按设计不再绘制（用户看到「列3 掉到第二行、表格像散了」）。
+     * 所以下面那条 effect 会**从布局里量出真实空格宽**，并把差异折成 [tableScale] 倍率
+     * （字体替换带来的差异近似全局缩放，内容宽 / 竖线宽一并按同一倍率校正）。
+     */
+    // px→dp 的换算（effect 里读不了 LocalDensity）
+    val densityNow = LocalDensity.current.density
+    /**
+     * 渲染时表格标记（`|`、分隔行的 `-` / `:`）是否被换成了空格
+     * —— 就是那层 [MatchHighlightTransformation] 生效与否，排表时口径不同。
+     */
+    val tableMarksHidden = markdownRendering ||
+        linkRanges.isNotEmpty() ||
+        (showFind && findQuery.isNotEmpty())
+    /** 排表要用的那一份东西（可用宽 / 量尺 / 口径），一变就重排一次。 */
+    // 兜底宽度（正文还没排过版时用）：屏宽 − 左右各 22dp 的书写留白
+    val fallbackTotalPx = with(LocalDensity.current) { (cfgWidthDp - 44f).dp.toPx() }
+    /**
+     * 正文的**可用宽**（px）＝文本布局的约束宽（＝输入框宽＝屏宽 − 左右各 22dp）。
+     *
+     * ⚠️ 必须用约束宽，**不能用 `TextLayoutResult.size.width`**（2026-12-22 实测定案）：
+     *    `size.width` 是「**最宽那一行**」的宽度，而表格常常就是最宽的那一行
+     *    ⇒ 拿它当目标宽，就成了「目标宽 = 当前宽」的自锁：
+     *    录屏逐像素量到的表宽 594px、列距 198px，反推当时用的 totalPx = 3×198+14.4 = 608px
+     *    —— 正好是布局自己的宽度，表格于是永远长不大（用户看到的「里面外面不一样大」）。
+     */
+    val bodyAvailPx = layoutWidthPx(bodyTextLayout.value) ?: fallbackTotalPx
+    val tablePx = remember(
+        tableScale,
+        tableSpacePxBase,
+        tableMarksHidden,
+        bodyStyle,
+        bodyAvailPx,
+    ) {
+        // 留 1px 余量：补宽按「绝对列边界」取整，浮点误差可能让行顶出可用宽一点点，
+        // 而**一旦超出一丁点就会折行**（折行后网格线按设计不再绘制，表格像散了）。
+        // 余量 16px（≈1 个空格）：内容宽度是估的，留点余地免得顶出可用宽 → 折行
+        val total = bodyAvailPx - 16f
+        val space = tableSpacePxBase * tableScale
+        TablePxScope(
+            totalPx = total,
+            marksHidden = tableMarksHidden,
+            metrics = TablePxMetrics(
+                spacePx = space,
+                pipePx = if (tableMarksHidden) space else pxWidth("|") * tableScale,
+                measure = { s -> pxWidth(s) * tableScale },
+            ),
+        )
+    }
+
+    /**
+     * **清掉正文表格里的历史补白**（只动单元格里的空格，内容与对齐信息都不碰）。
+     *
+     * 表格的视觉已改由 [drawTableBody] 画出来（表头底色、等分格线、单元格文字），
+     * 所以正文里那串「补宽空格」不再参与显示 —— 留着只会让笔记变大、
+     * 复制/导出时带一串无意义尾随空格。
+     *
+     * 为什么不再「按宽度补空格」（2026-12-22 定案，走过七八轮弯路）：
+     * 那条路要求每个字符都等宽，但 CJK 内容并非整数倍的空格宽，
+     * 「内容 + 补白」永远凑不到同一个列宽 ⇒ 表头行与数据行的格线错开，
+     * 看着像多出一列。参考仓库（memo-notes 的 `TableAttachmentSpan`）压根不用空格：
+     * 它的表格是**代码画**的 —— 现在这里也是了。
+     */
+    LaunchedEffect(noteId, content) {
+        if (!content.contains('|')) return@LaunchedEffect
+        // 布局稳定之后再做（避免和用户正在输入的内容抢）
+        if (bodyTextLayout.value?.layoutInput?.text?.text != layoutTextOf(content, tableMarks)) {
+            return@LaunchedEffect
         }
+        val compacted = compactTables(content)
+        if (compacted == content) return@LaunchedEffect
+        val sel = contentValue.selection
+        contentValue = TextFieldValue(
+            compacted,
+            TextRange(
+                sel.start.coerceIn(0, compacted.length),
+                sel.end.coerceIn(0, compacted.length),
+            ),
+        )
+        AppLog.debug("表格", "已清掉表格里的补宽空格（${content.length} → ${compacted.length} 字）")
     }
 
     /** 点正文某处：落在表格里就开编辑器。返回是否命中。 */
@@ -862,6 +1189,126 @@ fun EditorScreen(
         }
     }
 
+    /** 快捷输入栏里的常用符号（照椒盐的 31 个符号取常用的一套，够写 Markdown 就行）。 */
+    // 见文件末尾 quickBarSymbols
+
+    /** 光标左右微移一格（跨行时就是上一行行尾 / 下一行行首）。 */
+    fun moveCaretBy(delta: Int) {
+        val t = contentValue.text
+        val cur = contentValue.selection.max.coerceIn(0, t.length)
+        val to = (cur + delta).coerceIn(0, t.length)
+        if (to == cur) return
+        contentValue = contentValue.copy(selection = TextRange(to))
+    }
+
+    /**
+     * 往光标处插入一个符号（快捷输入栏用）。
+     *
+     * 两种情形：
+     *  · **选中了文字** → 用它把选中内容包起来（`选中` → `**选中**`），
+     *    再点一次同样的符号就取消（和划词浮层里那套 wrapSelection 同一口径）；
+     *  · 只有光标 → 直接插在光标处，光标落到符号后面。
+     */
+    fun insertQuickSymbol(sym: String) {
+        val t = contentValue.text
+        val a = contentValue.selection.min.coerceIn(0, t.length)
+        val b = contentValue.selection.max.coerceIn(0, t.length)
+        if (a != b && sym.length == 1) {
+            val sel = t.substring(a, b)
+            // 成对符号（** ~~ == ` 这类）再点一次取消；单字符符号只单向包裹
+            val pair = quickPairOf(sym)
+            val wrapped = if (pair != null && sel.length >= 2 && sel.startsWith(pair) &&
+                sel.endsWith(pair)
+            ) {
+                sel.substring(pair.length, sel.length - pair.length)
+            } else {
+                sym + sel + sym
+            }
+            contentValue = TextFieldValue(
+                t.substring(0, a) + wrapped + t.substring(b),
+                TextRange(a, a + wrapped.length),
+            )
+            return
+        }
+        val text = t.substring(0, a) + sym + t.substring(a)
+        contentValue = TextFieldValue(text, TextRange(a + sym.length))
+    }
+
+    /** 当前是否深色（长图渲染时告诉 WebView，好让 HTML 里的 prefers-color-scheme 生效）。 */
+    fun isSystemDark(): Boolean =
+        (context.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+
+    /**
+     * **格式美化：整理段与段之间的空行**（2026-12-22 抄自椒盐笔记）。
+     *
+     * 这一对是**互为逆运算**的规范化操作（照椒盐的枚举名 `KEEP_ONE_EMPTY_LINE` /
+     * `CLEAR_EMPTY_LINE` 定案）：
+     *  · [keepOne] = false「消除空行」：相邻两行之间**不留**空行（已有的空行全去掉）；
+     *  · [keepOne] = true 「保留空行」：相邻两行之间**恰好留一个** ——
+     *    **没有的补上、多个的压成一个**（幂等：连点两次结果一样）。
+     *
+     * ⚠️ 旧实现只会「把已有的空行压成一个」，于是**本来就没有空行的笔记点了毫无反应**
+     *    （用户 2026-12-22：「最后一个好像功能不生效」）—— 那种文本恰恰最需要它：
+     *    硬换行写下来的段落，正需要这道工序变成「段与段之间空一行」。
+     *
+     * ⚠️ 两处**整段跳过**，不参与增删 —— 在那里动空行会破坏语义：
+     *  · ``` 代码围栏内部（空行是代码的一部分）
+     *  · 以 `|` 开头的表格行（Markdown 表格要求行行相邻，中间插空行就断表）
+     * 只动空行、不碰任何非空行的字符，正文内容与 Markdown 语义都不变。
+     */
+    fun tidyBlankLines(keepOne: Boolean = false) {
+        val src = contentValue.text
+        if (src.isEmpty()) return
+        // 原文末尾有没有换行，改完保持原样（否则每点一次就往尾巴上多一个换行）
+        val endedWithNl = src.endsWith("\n")
+        val outLines = ArrayList<String>()
+        var blanks = 0                 // 挂起的空行数（还没决定怎么输出）
+        var inFence = false
+        for (raw in src.split('\n')) {
+            val trimmed = raw.trim()
+            val fenceMark = trimmed.startsWith("```")
+            if (fenceMark) inFence = !inFence
+            val isBlank = trimmed.isEmpty()
+            // 围栏内 / 围栏那两行 / 表格行：原样保留，空行也照抄
+            val verbatim = inFence || fenceMark || (!isBlank && trimmed.startsWith("|"))
+            if (isBlank && !verbatim) {
+                blanks++
+                continue
+            }
+            if (outLines.isNotEmpty()) {
+                val n = when {
+                    verbatim -> blanks          // 这两类不折叠，原样
+                    keepOne -> 1                // 「保留一个空行」：恰好一个（没有就补）
+                    else -> 0                   // 「消除空行」：一个都不要
+                }
+                repeat(n) { outLines.add("") }
+            }
+            blanks = 0
+            outLines.add(raw.trimEnd())
+        }
+        var next = outLines.joinToString("\n")
+        if (endedWithNl && next.isNotEmpty()) next += "\n"
+        val label = if (keepOne) "段间保留一个空行" else "消除段间空行"
+        if (next == src) {
+            showSnackbar(if (keepOne) "段间已经是一个空行" else "段间已经没有空行")
+            return
+        }
+        val sel = contentValue.selection
+        contentValue = TextFieldValue(
+            next,
+            TextRange(
+                sel.start.coerceIn(0, next.length),
+                sel.end.coerceIn(0, next.length),
+            ),
+        )
+        AppLog.info("编辑", "$label：${src.length} → ${next.length} 字")
+        showSnackbar(
+            if (keepOne) "段间已保留一个空行" else "已消除段间空行",
+        )
+    }
+
     /**
      * 把表格编辑结果写回正文。
      *
@@ -874,7 +1321,9 @@ fun EditorScreen(
         aligns: List<TableAlign> = emptyList(),
     ) {
         if (cells.isEmpty()) return
-        val text = renderTable(cells, aligns, targetUnits = tableTargetUnits)
+        // 写回正文：按**像素**排（有格子塞不下它那一列时退回不补宽的纯文本，绝不清内容）
+        val text = renderTablePx(cells, aligns, tablePx.totalPx, tablePx.metrics, tablePx.marksHidden)
+            ?: renderTable(cells, aligns)
         val from = range.first.coerceIn(0, content.length)
         val to = (range.last + 1).coerceIn(from, content.length)
         val needNl = from > 0 && content.getOrNull(from - 1) != '\n'
@@ -914,12 +1363,6 @@ fun EditorScreen(
         }
     }
 
-    val customFonts by repo.fonts.collectAsState()
-    val bodyFontFamily = rememberNoteFontFamily(
-        fontIndex = note.fontIndex,
-        customFonts = customFonts,
-        fontFile = { name -> repo.fontFile(name) },
-    )
     // 编辑器整页底色：
     //  · 没选颜色的笔记 → 用「主页非卡片那种」页面底色（浅 #F2F2F5 / 深 #121216），
     //    别再用纯白 —— 白得跟卡片一样，整页像一张纸；
@@ -930,7 +1373,6 @@ fun EditorScreen(
         noteColor(note.colorIndex)
     }
     val placeholderColor = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.75f)
-    val bodyStyle = noteBodyTextStyle(note, bodyFontFamily).copy(color = MiuixTheme.colorScheme.onBackground)
     val metaText = buildString {
         append(formatChineseDateTime(note.createdAt))
         append(" ｜ ")
@@ -956,25 +1398,42 @@ fun EditorScreen(
         "history" -> "版本历史"
         "pdf" -> "导出为 PDF"
         "html" -> "导出为 HTML"
+        "snapshot" -> "导出为长图"
+        "txt" -> "导出为纯文本"
         "duplicate" -> "复制笔记"
+        "tidyBlank" -> "消除空行"
+        "keepOneBlank" -> "留一个空行"
         "delete" -> if (settings.useTrash) "移到回收站" else "删除笔记"
         "todo" -> if (note.kind == NoteKind.Todo) "转为文本笔记" else "转待办清单"
         "reminder" -> "设置提醒"
         "calendar" -> "添加到日历"
         "unreminder" -> "取消提醒"
-        "folder" -> repo.folderName(note.folderId)
-            ?.let { "移动到（当前：$it）" } ?: "移动到"
+        // 只写「移动到」四个字，**不再把当前文件夹名括在括号里**（2026-12-24 用户：
+        // 「括号里的不用显示」）—— 那一串会把菜单行撑长（实测换行成两行），
+        // 而「现在在哪个文件夹」进「移动到」面板一看就清楚。
+        "folder" -> "移动到"
         "tag" -> "标签"
         "style" -> "样式"
         "pin" -> if (note.pinned) "取消置顶" else "置顶"
         "image" -> "图片"
+        "outline" -> "大纲"
         else -> id
     }
 
     /** 第二行小字；没有就不摆（空串也当没有）。 */
     fun actionSummary(id: String): String? = when (id) {
         "record" -> if (note.audios.isEmpty()) null else "已有 ${note.audios.size} 段录音"
+        // 已生效的提醒：菜单里就写清楚「下次什么时候响、重复方式」——
+        // 不然只能再点进去看一遍（也可能压根忘记自己设过重复）。
+        "reminder" -> note.reminderAt
+            .takeIf { it > System.currentTimeMillis() }
+            ?.let { at ->
+                "下次 ${formatFriendly(at)}" +
+                    ReminderRepeat.shortOf(note.reminderRepeat).let { if (it.isEmpty()) "" else " · $it" }
+            }
         "history" -> "共 ${repo.revisionCount(noteId)} 个版本"
+        // 正文里数得出几个标题 —— 直接写出来，用户点之前就知道有没有东西可跳
+        "outline" -> if (outlineItems.isEmpty()) null else "共 ${outlineItems.size} 个标题"
         "tag" -> note.tags.take(4).joinToString("  ") { "#$it" }.ifBlank { null }
         else -> null
     }
@@ -988,8 +1447,12 @@ fun EditorScreen(
         "camera" -> MiuixIcons.Symbol.Photos.toImageVector()
         "find" -> MiuixIcons.Symbol.Search.toImageVector()
         "history" -> MiuixIcons.Symbol.Undo.toImageVector()
-        "pdf", "html" -> MiuixIcons.Symbol.Download.toImageVector()
+        "pdf", "html", "snapshot", "txt" -> MiuixIcons.Symbol.Download.toImageVector()
+        // 「预览」= 把笔记渲染成排版好的文档，所以用文档图标
+        // （原来错用了放大镜 —— 那是「搜索」的意思，用户看着不对）
         "duplicate" -> MiuixIcons.Symbol.Copy.toImageVector()
+        // 「格式美化」：整理行，用列表图标（图标库里没有「整理」这一类形状）
+        "tidyBlank", "keepOneBlank" -> MiuixIcons.Symbol.ListView.toImageVector()
         "delete" -> MiuixIcons.Symbol.Delete.toImageVector()
         "todo" -> (if (note.kind == NoteKind.Todo) MiuixIcons.Symbol.Notes else MiuixIcons.Symbol.Tasks)
             .toImageVector()
@@ -1002,6 +1465,7 @@ fun EditorScreen(
         "pin" -> (if (note.pinned) MiuixIcons.Symbol.Unpin else MiuixIcons.Symbol.Pin)
             .toImageVector()
         "image" -> MiuixIcons.Symbol.Photos.toImageVector()
+        "outline" -> MiuixIcons.Symbol.CollapseList.toImageVector()
         else -> MiuixIcons.Symbol.More.toImageVector()
     }
 
@@ -1010,14 +1474,49 @@ fun EditorScreen(
         "star" -> note.starred
         "pin" -> note.pinned
         "tag" -> note.tags.isNotEmpty()
-        "reminder" -> note.reminderAt > 0
+        // 「设置提醒」是否高亮：只有**还没到点**的提醒才算「有提醒」。
+        // 到点之后就不该再亮着（用户 2026-12-21：提醒过了还显示取消提醒，很怪）
+        "reminder" -> note.reminderAt > System.currentTimeMillis()
         "record" -> recording
         else -> false
     }
 
     /** 干活。面板点一下、底栏点一下，走的都是这里。 */
+    // ⚠️ Compose 的值（主题色 / 密度 / 字体解析器）必须在**函数体外**先取出来：
+    //    `scope.launch { }` 里面不是 @Composable 上下文，读不了 MiuixTheme 与 LocalXxx。
+    // （这五个局部变量只服务于「导出为长图」，带 shot 前缀免得和别处重名。）
+    val shotMarker = MiuixTheme.colorScheme.primary.copy(alpha = 0.85f)
+    val shotQuote = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val shotDim = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.85f)
+    val shotResolver = LocalFontFamilyResolver.current
+    val shotDensity = LocalDensity.current
+
+    /**
+     * 跳到某个标题（大纲面板点一下走这里）。
+     *
+     * 位置换算：`bodyTextLayout` 给的是「正文框内部」的行坐标，
+     * 而正文框顶在**滚动内容**里的 y = 它在窗口里的位置 − 页面顶 + 已滚过的距离
+     * （窗口坐标会随滚动变，加上 scrollState.value 就把它换回了稳定的内容坐标）。
+     * 目标滚动值再减去一段让位量（状态栏 + 悬浮返回栏），让那一行正好落在顶栏下方。
+     */
+    fun jumpToOutline(item: OutlineItem) {
+        // 光标也挪过去：跳过去之后多半就是要在这一段接着改
+        contentValue = contentValue.copy(
+            selection = TextRange(item.offset.coerceIn(0, content.length)),
+        )
+        val layout = bodyTextLayout.value ?: return
+        val lineTop = runCatching {
+            layout.getLineTop(layout.getLineForOffset(item.offset.coerceIn(0, content.length)))
+        }.getOrNull() ?: return
+        val contentY = (fieldTopInWindow - pageTopInWindow) + lineTop + scrollState.value
+        val target = (contentY - outlineTopInsetPx).roundToInt().coerceAtLeast(0)
+        scope.launch { scrollState.animateScrollTo(target) }
+    }
+
     fun runAction(id: String) {
         when (id) {
+            "outline" -> showOutline = true
+
             "star" -> {
                 haptics.toggle(!note.starred)
                 repo.setStarred(noteId, !note.starred)
@@ -1077,6 +1576,12 @@ fun EditorScreen(
                     todos = todos,
                     isTodo = note.kind == NoteKind.Todo,
                 )
+                // 留一份诊断（Download/xunji-diag/）：导出失败时才知道卡在哪
+                AppLog.dumpDiag(
+                    "export-pdf",
+                    "笔记=${title.ifBlank { "(无标题)" }} 字数=${content.length}\n" +
+                        if (name != null) "结果：已导出 $name\n" else "结果：失败（见 AppLog 内部日志）\n",
+                )
                 // 导出完顺口报一下存到了哪，省得用户去翻文件夹找
                 showSnackbar(
                     if (name != null) "已导出到 Download/xunji-pdf/$name" else "导出失败",
@@ -1093,9 +1598,65 @@ fun EditorScreen(
                     isTodo = note.kind == NoteKind.Todo,
                     imageCount = note.images.size,
                 )
+                AppLog.dumpDiag(
+                    "export-html",
+                    "笔记=${title.ifBlank { "(无标题)" }} 字数=${content.length}\n" +
+                        if (name != null) "结果：已导出 $name\n" else "结果：失败\n",
+                )
                 showSnackbar(
                     if (name != null) "已导出到 Download/xunji-html/$name" else "导出失败",
                 )
+            }
+
+            "txt" -> {
+                val name = NoteShare.exportTxt(
+                    context = context,
+                    title = title,
+                    content = content,
+                    todos = todos,
+                    tags = note.tags,
+                    isTodo = note.kind == NoteKind.Todo,
+                    images = note.images.size,
+                )
+                showSnackbar(
+                    if (name != null) "已导出到 Download/xunji-txt/$name" else "导出失败",
+                )
+            }
+
+            "snapshot" -> {
+                // 导出为长图（2026-12-22 抄自椒盐笔记）：把这条笔记的排版渲染成一张
+                // 长图存进系统相册（Pictures/寻记/）。走的是和「导出 HTML」同一份模板，
+                // 所以图和网页长得一样。渲染在离屏 WebView 里做，用户看不到过程。
+                scope.launch {
+                    showSnackbar("正在生成长图…")
+                    // ⚠️ 2026-12-23 起改为**自绘**（不再走 WebView）：
+                    //    真机实测「WebView 截图」两条路都不行 —— 硬件加速下软件画布只能拿到空白，
+                    //    强制软件层又会 native 崩（无 Java 堆栈）。自绘只量文本、画文本，稳。
+                    val name = NoteSnapshot.saveNoteImage(
+                        context = context,
+                        title = title,
+                        content = content,
+                        todos = todos,
+                        tags = note.tags,
+                        isTodo = note.kind == NoteKind.Todo,
+                        imageCount = note.images.size,
+                        audioCount = note.audios.size,
+                        dark = isSystemDark(),
+                        fontFamily = bodyFontFamily,
+                        bodySizeSp = bodyStyle.fontSize.value,
+                        lineHeightScale = lineHeightScaleOf(note.lineHeightIndex),
+                        alignIndex = note.alignIndex,
+                        markerColor = shotMarker,
+                        quoteColor = shotQuote,
+                        dimColor = shotDim,
+                        fontFamilyResolver = shotResolver,
+                        density = shotDensity,
+                    )
+                    showSnackbar(
+                        // name 里已经带了实际位置（相册或退回 Download），直接显示
+                        if (name != null) "已导出：$name" else "生成失败",
+                    )
+                }
             }
 
             "duplicate" -> {
@@ -1106,11 +1667,16 @@ fun EditorScreen(
                 }
             }
 
-            "delete" -> {
-                repo.deleteNote(noteId)
-                showSnackbar(if (settings.useTrash) "已移到回收站" else "已删除")
-                nav.pop()
-            }
+                                    // —— 格式美化（2026-12-22 抄自椒盐笔记）——
+                                    // 只整理「段与段之间的空行」，不动任何正文内容；
+                                    // 代码围栏内与表格行整段跳过（在那里动空行会破坏语义）。
+                                    "tidyBlank" -> tidyBlankLines()
+                                    "keepOneBlank" -> tidyBlankLines(keepOne = true)
+
+            // ⚠️ 不再「点一下就删」（2026-12-24）：这条删的是**正在编辑的这篇**，
+            //    而菜单里点一下就走完删除+退出，误触的代价太大；
+            //    关掉回收站时更是直接 purge（不可恢复）。所以先弹确认。
+            "delete" -> confirmDelete = true
 
             // 正文按行与待办项互转（对齐小米的「创建待办」）
             "todo" -> {
@@ -1154,6 +1720,18 @@ fun EditorScreen(
                 reminderYear = c.get(java.util.Calendar.YEAR)
                 reminderMonth = c.get(java.util.Calendar.MONTH) + 1
                 reminderDay = c.get(java.util.Calendar.DAY_OF_MONTH)
+                // ⚠️ 时 / 分也要一起从 base 取（2026-12-21 修）：
+                // 原来时间滚轮写死 initialHour = 9 / initialMinute = 0，
+                // 于是「选今天 + 直接确定」几乎必然得到一个**过去的时间** →
+                // 只弹一句「请选一个将来的时间」、**什么都没保存**，
+                // 在用户看来就是「设置提醒无效」。改成从 base 取，默认就是「一小时后」。
+                reminderHour = c.get(java.util.Calendar.HOUR_OF_DAY)
+                reminderMinute = c.get(java.util.Calendar.MINUTE)
+                reminderRepeat = if (note.reminderAt > System.currentTimeMillis()) {
+                    note.reminderRepeat
+                } else {
+                    ReminderRepeat.ONCE
+                }
                 reminderStep = 1
             }
 
@@ -1211,6 +1789,15 @@ fun EditorScreen(
 
 
 
+
+    CompositionLocalProvider(
+        // 采样不再整体禁用（那会把底栏材质与顶栏模糊一起关掉）。
+        // 只在内容较长时把顶栏那条换实现（见 forceCouiBlur）。
+        LocalBackdropDisabled provides false,
+        // 恢复「用户在设置里选的那套样式」。（长内容那条闸门已撤除：真因是采样层没裁边界，
+        // 已在 XunjiPage / XunjiApp 的 layerBackdrop 前加 clipToBounds 修掉。）
+        LocalUseCouiBlur provides !settings.progressiveBlurStyle,
+    ) {
     XunjiPage(
         recordProgress = { xunjiScrollTick(scrollState) },
         // 打字不会滚动，但顶栏糊带里的内容会变 —— 用「标题/正文/清单」的长度当信号
@@ -1222,11 +1809,42 @@ fun EditorScreen(
         // 底色用编辑器自己的页面色（没选颜色时＝页面底色，选了颜色时＝那个颜色）。
         containerColor = pageBackground,
     ) { padding ->
+        // 大纲跳转的让位量：状态栏 + 悬浮返回栏(56dp) + 一点余量。
+        // 66 是编辑器顶栏那一行本身的高度口径（见下面正文的 top padding），
+        // 换顶栏高度时这两处要一起改。
+        outlineTopInsetPx = with(LocalDensity.current) {
+            (padding.calculateTopPadding() + 56.dp + 8.dp).toPx()
+        }
         // 笔记底色铺满整个页面（含状态栏区域与屏幕底部，四周不留灰边）
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(pageBackground)
+                // —— 外接键盘快捷键（2026-12-24）——
+                // Ctrl+B 加粗 / Ctrl+I 斜体 / Ctrl+F 打开查找与替换。
+                // 挂在**前置**阶段（onPreviewKeyEvent）：输入框自己不认识这几个组合键，
+                // 不提前拦下来它们就会当成普通字符进正文。
+                // 走的是「样式」面板同一套 panelWrapMark，逻辑与划词浮层一致（改动时三处一起动）。
+                // 触屏用户看不到这几颗键，不受影响；接蓝牙键盘时才用得上。
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) {
+                        false
+                    } else when (event.key) {
+                        Key.B -> {
+                            panelWrapMark("**")
+                            true
+                        }
+                        Key.I -> {
+                            panelWrapMark("*")
+                            true
+                        }
+                        Key.F -> {
+                            showFind = true
+                            true
+                        }
+                        else -> false
+                    }
+                }
                 // 记录页 Box 在窗口里的位置与高度：给「跟随选区」换算浮层落点用
                 .onGloballyPositioned { coords ->
                     pageTopInWindow = coords.localToWindow(Offset.Zero).y
@@ -1237,18 +1855,31 @@ fun EditorScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    // 只在「滚动或内容长度变了」时重录：打字时该重录，静止时不重录（省 GPU）
-                    .layerBackdrop(
-                        bodyBackdrop,
-                        mustRecord = {
-                            val signal = xunjiScrollTick(scrollState) +
-                                title.length * 1_000f + content.length * 10f
-                            if (signal != bodyRecordProbe[0]) {
-                                bodyRecordProbe[0] = signal
-                                true
-                            } else {
-                                false
-                            }
+                    // ⚠️ 只在「材质启用」时才录这一层（见 bodyLayerNeeded 的说明）：
+                    //    无材质时没有任何玻璃表面会采样它，录制纯属白白吃 native 内存，
+                    //    而内容行数一多就会把内存顶爆 → native 崩（「行数一多就闪退」）。
+                    // ⚠️ **必须先裁到边界再录**（2026-12-23 定案）：
+                    //    里面的 Column 是 verticalScroll，子内容会按整篇（实测 2820px）画出来；
+                    //    layerBackdrop 录的是「绘制出来的内容」，于是录制缓冲随正文长度线性增长 ——
+                    //    行数一多就 native 分配失败（闪退且无 Java 堆栈）。
+                    //    clipToBounds 把绘制裁到节点自身尺寸（= 可视区一屏），
+                    //    录制缓冲从此与正文长度无关。玻璃观感不变：采样层本来就只要这一屏。
+                    .clipToBounds()
+                    .then(
+                        if (!bodyLayerNeeded) {
+                            Modifier
+                        } else {
+                            // ⚠️ **必须传「稳定实例」的 mustRecord**（2026-12-23 定案，真凶就是这里）：
+                            //    softglass 的 `LayerBackdropElement.equals` 按**引用**比 mustRecord，
+                            //    不相等就 `update()` → `markNeedsRecord()` → **强制重录**；
+                            //    而 `Node.draw()` 里 `shouldRecord = … || needsRecord || …`，
+                            //    **节流写在 lambda 内部根本挡不住它**。
+                            //    所以之前「重组 → 强制重录几 MB 的层」会一路循环到 native OOM，
+                            //    与模糊、内容高度都无关（把模糊关掉、分辨率降到 1/4 都没用）。
+                            Modifier.layerBackdrop(
+                                bodyBackdrop,
+                                mustRecord = bodyMustRecord,
+                            )
                         },
                     ),
             ) {
@@ -1303,7 +1934,49 @@ fun EditorScreen(
                     },
                 )
 
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
+
+                // —— 快速开始（只在**全新空笔记**里出现）——
+                // 新建之后对着空白正文发呆是笔记应用最常见的卡点。这里给一排起点：
+                // 点了就把模板填进正文，正文一有内容这一排就自己消失（不需要额外开关）。
+                if (settings.quickStartChips && title.isBlank() && content.isBlank() && todos.isEmpty()) {
+                    Column {
+                        Text(
+                            text = "快速开始",
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            quickStartTemplates.forEach { (label, template) ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(percent = 50))
+                                        .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                                        .clickable {
+                                            haptics.tap()
+                                            // 光标放开头：模板里的空档是从上往下一个个填的
+                                            contentValue = TextFieldValue(template, TextRange(0))
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MiuixTheme.textStyles.main,
+                                        color = MiuixTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
 
                 // —— 时间 ｜ 字数 ——
                 // 「时间 ｜ 字数」是页面里的说明小字，归第 0 处（和设置页那些同一类）
@@ -1397,7 +2070,15 @@ fun EditorScreen(
                     SystemTextToolbarHidden(blocked = { !contentValueState.value.selection.collapsed }) {
                         BasicTextField(
                             value = contentValue,
-                            onValueChange = { contentValue = it },
+                            onValueChange = { nv ->
+                                // 自动首行缩进（2026-12-22 抄自椒盐笔记）：只在「刚敲下回车」时补两个全角空格。
+                                // 见 autoIndentAfterNewline 的说明 —— 平时一动不动，不干扰输入法组词。
+                                contentValue = if (settings.autoIndentFirstLine) {
+                                    autoIndentAfterNewline(contentValue, nv)
+                                } else {
+                                    nv
+                                }
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 300.dp)
@@ -1432,36 +2113,51 @@ fun EditorScreen(
                                         Modifier
                                     },
                                 )
-                                // 点正文里的链接 → 外部打开。刻意**不消费**事件：
-                                // 光标定位、长按选词、横滑选行都照常，我们只额外看一眼点的是不是链接。
+                                // 正文里的链接与表格，两条手势分开（2026-12-26 用户选「1」）：
+                                //   · **链接：长按才打开**（约 500ms）——编辑时误碰不再跳浏览器；
+                                //   · **表格：仍然短按**进编辑器（那是明确要的交互，点一下就该进）。
+                                // 全程**不消费事件**：光标定位、长按选词、横滑选行照常，我们只额外看一眼。
                                 .pointerInput(linkRanges to tableRanges) {
                                     awaitEachGesture {
                                         val down = awaitFirstDown(requireUnconsumed = false)
                                         var moved = false
-                                        while (true) {
-                                            val event = awaitPointerEvent()
-                                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                            if (!change.pressed) break
-                                            if ((change.position - down.position).getDistance() >
-                                                viewConfiguration.touchSlop
-                                            ) {
-                                                moved = true
-                                            }
-                                        }
-                                        // 只有原地一下才算点击（拖动、选词都不算）
-                                        if (!moved) {
-                                            val layout = bodyTextLayout.value
-                                            if (layout != null) {
-                                                val offset = layout.getOffsetForPosition(down.position)
-                                                // 表格优先：点表格任意处 → 进表格编辑器；
-                                                // 不在表里才看是不是链接（表格里点链接的诉求很低，
-                                                // 而「点表格进编辑器」是明确要的交互）
-                                                if (!openTableAt(offset)) {
-                                                    linkRanges.firstOrNull { offset in it }?.let { range ->
-                                                        openLink(content.substring(range.first, range.last + 1))
-                                                    }
+                                        var lifted = false
+                                        // 用 withTimeoutOrNull 等「先发生的那一个」
+                                        //（它是 AwaitPointerEventScope 的**成员函数**，不需要 import）：
+                                        //   · 超时了还没抬手、也没移动 → 长按成立（返回 null）
+                                        //   · 抬手或移动先发生 → 内部返回 false（非 null）→ 短按候选
+                                        val longPressed = withTimeoutOrNull(
+                                            viewConfiguration.longPressTimeoutMillis,
+                                        ) {
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                val change = event.changes.firstOrNull { it.id == down.id }
+                                                    ?: break
+                                                if (!change.pressed) {
+                                                    lifted = true
+                                                    break
+                                                }
+                                                if ((change.position - down.position).getDistance() >
+                                                    viewConfiguration.touchSlop
+                                                ) {
+                                                    moved = true
+                                                    break
                                                 }
                                             }
+                                            false
+                                        } == null
+                                        val layout = bodyTextLayout.value ?: return@awaitEachGesture
+                                        val offset = layout.getOffsetForPosition(down.position)
+                                        if (longPressed) {
+                                            // 长按：只有落在链接上才打开（落在别处什么都不做，
+                                            // 长按选词由输入框自己处理）
+                                            linkRanges.firstOrNull { offset in it }?.let { range ->
+                                                haptics.longPress()
+                                                openLink(content.substring(range.first, range.last + 1))
+                                            }
+                                        } else if (!moved && lifted) {
+                                            // 原地轻点：进表格编辑器（不在表里就什么都不做）
+                                            openTableAt(offset)
                                         }
                                     }
                                 }
@@ -1472,7 +2168,23 @@ fun EditorScreen(
                                     fieldTopInWindow = coords.localToWindow(Offset.Zero).y
                                 },
                             // onTextLayout 是 BasicTextField 的参数，不是 Modifier 的扩展
-                            onTextLayout = { bodyTextLayout.value = it },
+                            onTextLayout = { result ->
+                                // ⚠️ **只有布局实质变了才写 state**（2026-12-23 定案）。
+                                //   原先是无条件 `bodyTextLayout.value = it`，而这个值**在组合期被读**
+                                //   （浮层定位、表格 px 键值等都读它）⇒
+                                //   写 state → 重组 → 再布局 → 再写 …… **无限循环**；
+                                //   42 行的布局每次都不小，循环里持续分配 ⇒ 最终 native OOM
+                                //   （表现就是「闪退、没有 Java 堆栈、还伴随反复重组」）。
+                                //   判据取「尺寸 / 行数 / 文本长度」：稳定时回调照常触发但不写 state。
+                                val prev = bodyTextLayout.value
+                                val changed = prev == null ||
+                                    prev.size != result.size ||
+                                    prev.lineCount != result.lineCount ||
+                                    prev.layoutInput.text.length != result.layoutInput.text.length
+                                if (changed) {
+                                    bodyTextLayout.value = result
+                                }
+                            },
                             // 三层样式叠一起（都只改「怎么画」，不改文本、不动选区偏移）：
                             //  1) Markdown 标记（可关）  2) 正文链接（主题色 + 下划线）  3) 查找命中底色
                             visualTransformation = if (
@@ -1493,6 +2205,7 @@ fun EditorScreen(
                                     quoteColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     dimColor = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
                                     baseFontSizeSp = bodyStyle.fontSize.value,
+                                    tableDividerRanges = tableDividerRanges,
                                 )
                             } else {
                                 VisualTransformation.None
@@ -1503,17 +2216,28 @@ fun EditorScreen(
                                 Box {
                                     // 表格网格（画在文字**下面**）：
                                     // 颜色必须在组合期取好 —— Canvas 的 lambda 是绘制作用域，读不了 CompositionLocal。
-                                    if (tableSpans.isNotEmpty()) {
+                                    // 表格：**整块由这里画出来**（原始文字已被变换层藏成空格）。
+                                    // ⚠️ 只在「标记隐藏」时才画 —— 关掉 Markdown 渲染时
+                                    //    正文要如实显示原始 Markdown，不能再叠一张画出来的表。
+                                    if (tableSpans.isNotEmpty() && tableMarksHidden) {
                                         val gridLine = MiuixTheme.colorScheme.outline.copy(alpha = 0.75f)
                                         val gridHead = MiuixTheme.colorScheme.surfaceContainerHigh
                                         val stroke = with(LocalDensity.current) { 1.dp.toPx() }
+                                        val cellPad = with(LocalDensity.current) { 10.dp.toPx() }
+                                        // 绘制期 lambda 里读不了 CompositionLocal，颜色先取好
+                                        val cellText = MiuixTheme.colorScheme.onSurface
                                         Canvas(modifier = Modifier.matchParentSize()) {
-                                            drawTableGrid(
+                                            drawTableBody(
                                                 blocks = tableSpans,
                                                 layout = bodyTextLayout.value,
+                                                text = content,
+                                                measurer = tableMeasurer,
+                                                cellStyle = bodyStyle,
                                                 headerFill = gridHead,
                                                 lineColor = gridLine,
+                                                textColor = cellText,
                                                 strokePx = stroke,
+                                                padPx = cellPad,
                                             )
                                         }
                                     }
@@ -1622,6 +2346,62 @@ fun EditorScreen(
                         "｜选区 $selStart..$selEnd｜「${brief(selectedText)}」→「${brief(wrapped)}」",
                 )
             }
+            /**
+             * **清除格式**（对照小米那颗橡皮）：把选区里所有**行内标记**去掉。
+             *
+             * 覆盖：`**`（粗）、`*`（斜）、`~`（下划线）、`~~`（删除线）、`==`（高亮）、`` ` ``（代码）。
+             * 只动行内标记，不动列表/引用这类**行首**前缀 —— 那属于「段落结构」，
+             * 小米那颗橡皮也只管行内格式。
+             */
+            fun clearInlineFormat() {
+                var out = selectedText
+                // 长的先处理，否则 `**` 会被 `*` 拆坏
+                listOf("**", "~~", "==", "*", "~", "`").forEach { mark ->
+                    out = out.replace(mark, "")
+                }
+                if (out == selectedText) {
+                    AppLog.info("划词", "清除格式｜选中 $selStart..$selEnd｜本来就没有行内标记")
+                    return
+                }
+                contentValue = TextFieldValue(
+                    editingText.substring(0, selStart) + out + editingText.substring(selEnd),
+                    TextRange(selStart, selStart + out.length),
+                )
+                AppLog.info(
+                    "划词",
+                    "清除格式｜选区 $selStart..$selEnd｜「${brief(selectedText)}」→「${brief(out)}」",
+                )
+            }
+
+            /**
+             * 把选区覆盖到的每一行设成**第 level 级标题**（1/2/3 → `#` / `##` / `###`）。
+             *
+             * 对照小米的 H1 / H2 / H3：**点同一级就取消**（回到正文），
+             * 点别的级就换过去 —— 和 `cycleHeading()`（循环）不同，这个是直接指定。
+             */
+            fun applyHeadingLevel(level: Int) {
+                val current = maxOf(selStart, 0)..minOf(selEnd, editingText.length)
+                val lineStart = editingText.lastIndexOf('\n', (current.first - 1).coerceAtLeast(0))
+                    .let { if (it < 0) 0 else it + 1 }
+                val lineEnd = editingText.indexOf('\n', current.last).let { if (it < 0) editingText.length else it }
+                val block = editingText.substring(lineStart, lineEnd)
+                val target = "#".repeat(level.coerceIn(0, 3)).let { if (it.isEmpty()) "" else "$it " }
+                val already = Regex("^(#{1,3}) ").find(block)?.groupValues?.get(1)?.length ?: 0
+                // 已经就是这一级 → 点第二下取消（变回正文）
+                val prefix = if (already == level) "" else target
+                val body = block.split('\n').joinToString("\n") { line ->
+                    val stripped = line.replace(Regex("^(#{1,3}) "), "")
+                    (if (line.isBlank()) "" else prefix) + stripped
+                }
+                val next = editingText.substring(0, lineStart) + body + editingText.substring(lineEnd)
+                contentValue = TextFieldValue(next, TextRange(lineStart, lineStart + body.length))
+                AppLog.info(
+                    "划词",
+                    "标题 H$level ${if (already == level) "取消" else "设置"}｜行 $lineStart..$lineEnd" +
+                        "｜「${brief(block)}」→「${brief(body)}」",
+                )
+            }
+
             // 整行格式：把选区覆盖到的每一行整体加/去前缀
             fun prefixSelectionLines(prefix: String) {
                 var start = selStart
@@ -1850,25 +2630,29 @@ fun EditorScreen(
                     "朗读 ${selectedText.length} 字：speak 返回=$code（0=提交成功）" +
                         "｜中文可用性=$zh｜默认引擎=${engine.defaultEngine}",
                 )
-                if (code == TextToSpeech.ERROR || ttsUnusable) {
-                    // 引擎明确拒绝 / 本机没有可用引擎 → 给一条能真正解决问题的引导
-                    AppLog.warn("朗读", "朗读失败，弹出「没有语音引擎」指引")
+                // 判据就是 speak() 的返回码：SUCCESS(0) = 已经交给引擎在念。
+                // ⚠️ 不要再拿「中文语音包缺失」当失败（那是另一回事），
+                //    否则明明有引擎、明明念出来了，也会弹「这台手机没有语音引擎」。
+                if (code == TextToSpeech.ERROR || ttsNoEngine) {
+                    AppLog.warn("朗读", "朗读失败（speak 返回=$code），弹出语音引擎指引")
                     showTtsHelp = true
                 } else {
                     speaking = true
                 }
             }
 
-            // 录音中：底部浮出一条「正在录音 + 时长 + 停止」，把其它浮层让开
+            // 录音中：底部浮出一条「正在录音 + 时长 + 停止」。
+            // ⚠️ 2026-12-21：它从「占着底栏那一格」改成了**抬到底栏上方**——
+            //    因为底栏现在始终在（见下面那段的条件），两者不能再抢同一个位置。
             if (recording) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .imePadding()
                         .navigationBarsPadding()
-                        .padding(bottom = 12.dp)
+                        .padding(bottom = XunjiBar.height + 20.dp)
                         .height(XunjiBar.height)
-                        .xunjiBarSurface(bodyBackdrop)
+                        .xunjiBarSurface(barBackdrop)
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1928,11 +2712,33 @@ fun EditorScreen(
                     }
                 }
                 // 浮层自身高度、页高、可放范围（都换成 px，避免 dp/px 混算）
-                // 卡片是竖向的、高度不定 ⇒ 用**最大高度**去算边界，宁可保守也别算出屏。
-                val barHeightPx = with(LocalDensity.current) { SELECTION_MENU_MAX_H.toPx() }
+                // 2026-12-21：改成**横排图标条**之后高度是固定的，边界直接用它的高度算
+                //（以前是竖排卡片、高度不定，得按最大高度保守估算）。
+                val barHeightPx = with(LocalDensity.current) { SELECTION_MENU_H.toPx() }
                 val marginPx = with(LocalDensity.current) { 8.dp.toPx() }
+                // 编辑器底栏（始终在）要给浮层留出的高度 —— 在这里先算好：
+                // offset 的 lambda 不是 @Composable，里面读不了 LocalDensity。
+                val barReservePx = with(LocalDensity.current) { (XunjiBar.height + 16.dp).toPx() }
                 val statusBarPx = padding.calculateTopPadding().value * LocalDensity.current.density
-                Column(
+                // 可用宽度：**只露 6 格**，剩下的横向滑出来（2026-12-22 用户：
+                // 「只显示六个，剩下的像这个底栏一样靠滑动显示」）。
+                // 为什么封顶在 6 格：主排就是「5 项 + 更多」= 6 格，两排宽度自然对齐；
+                // 之前放到「屏宽 − 24dp」时，格式排 9 格全挤在一屏里，像被压扁了一样。
+                // 6 格 = 6×40dp + 左右内距 8dp = 248dp。
+                val menuMaxW = with(LocalDensity.current) {
+                    minOf(
+                        LocalConfiguration.current.screenWidthDp.dp - 24.dp,
+                        SELECTION_ITEM_W * SELECTION_MENU_VISIBLE_ITEMS + 8.dp,
+                    )
+                }
+                val menuScroll = rememberScrollState()
+                // 选区一变（用户重新选了一段），「更多」菜单也收起来 ——
+                // 否则重选之后那条横排会一直藏着（selectionMoreOpen 还停在 true）。
+                LaunchedEffect(selStart, selEnd) { selectionMoreOpen = false }
+                // 外面再包一层 Box：① 浮层高度固定成 SELECTION_MENU_H（右端那条渐隐要
+                // fillMaxHeight，父级得有确定高度）；② 渐隐必须是 Row 的**兄弟**，
+                // 放进 Row 里会跟着一起滚走。
+                Box(
                     modifier = Modifier
                         // ⚠️ 浮层的落点只在这里决定，**align 必须跟着分支走**：
                         //    Box 的子项只认一个 alignment（parentData），把 align(TopStart) 写在外面、
@@ -1941,16 +2747,22 @@ fun EditorScreen(
                         //    高 195px = 60dp、左右各 6dp，就是这一条）。别再拆成「外面一个 + 里面一个」。
                         .then(
                             if (selTopInField != null && pageHeightPx > 0f) {
-                                // 弹在选区旁：**右对齐**（对照小米那张卡片的位置），纵向跟着选区走。
+                                // 弹在选区旁：**右对齐**（对照小米那条的位置），纵向跟着选区走。
                                 Modifier
                                     .align(Alignment.TopEnd)
                                     .offset {
                                     val topY = fieldTopInWindow + selTopInField - pageTopInWindow
                                     val bottomY = fieldTopInWindow + (selBottomInField ?: selTopInField) -
                                         pageTopInWindow
-                                    val minY = statusBarPx + marginPx
-                                    val maxY = (pageHeightPx - barHeightPx - marginPx).coerceAtLeast(minY)
-                                    // 优先放在选区**上方**；上方塞不下就翻到下方（别压状态栏、别出屏）
+                                    // **正文框的上沿**（页面坐标）。浮层永远不越过它 ——
+                                    // 越过去就会压住上面的标题（2026-12-21 用户截图那一幕）。
+                                    val bodyTopY = (fieldTopInWindow - pageTopInWindow)
+                                        .takeIf { it > 0f } ?: (statusBarPx + marginPx)
+                                    val minY = maxOf(statusBarPx + marginPx, bodyTopY)
+                                    // 下沿也给编辑器底栏留出位置（它现在始终在，别让浮层盖住那排按钮）
+                                    val maxY = (pageHeightPx - barHeightPx - marginPx - barReservePx)
+                                        .coerceAtLeast(minY)
+                                    // 优先放在选区**上方**；上方塞不下就翻到下方（别压标题、别压底栏、别出屏）
                                     val y = if (topY - barHeightPx - marginPx >= minY) {
                                         topY - barHeightPx - marginPx
                                     } else {
@@ -1959,41 +2771,84 @@ fun EditorScreen(
                                     IntOffset(0, y.roundToInt())
                                 }
                             } else {
-                                // 拿不到布局时的兜底：贴右侧、靠上一点
-                                Modifier.align(Alignment.TopEnd).padding(top = 120.dp)
+                                // 拿不到选区坐标时的兜底：**贴在编辑器底栏上方**。
+                                // ⚠️ 原来这里是「贴屏幕顶 120dp」—— 那本身就可能压住标题
+                                //    （2026-12-21 用户截图里那排就落在标题上）。
+                                Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(bottom = XunjiBar.height + 16.dp)
                             },
                         )
                         .padding(end = 12.dp)
-                        // 竖向卡片：固定宽度、纯文字、超高就内部竖滚
-                        // （材质跟主底栏走；圆角沿用划词浮层那套）
-                        .width(SELECTION_MENU_W)
-                        .heightIn(max = SELECTION_MENU_MAX_H)
-                        .verticalScroll(rememberScrollState())
-                        .xunjiBarSurface(bodyBackdrop, corner = XunjiBar.selectionCorner)
-                        .padding(vertical = 6.dp),
+                        .height(SELECTION_MENU_H)
+                        /**
+                         * ⚠️ 表面（玻璃 / 实色底 + 圆角裁剪）必须铺在**滚动层外面**。
+                         *
+                         * 以前铺在里面（`.widthIn().horizontalScroll().xunjiBarSurface()`）：
+                         * 背景与裁剪按「**整条内容的宽**」绘制 —— 格式排 11 格 = 440dp ——
+                         * 再被滚动层按可视宽（248dp）切成矩形，于是**两端实测是直边**，
+                         * 那个半圆留在滚动区外头看不见（2026-12-22 用户截图：
+                         * 「这种不行，得两边都是半圆的」）。
+                         * 铺在外层 Box 上，胶囊就按**看得见的这条**画，两端都是半圆；
+                         * 滚过去的格子被这层 clip 挡住，不会溢出圆角。
+                         */
+                        .then(
+                            if (selectionMoreOpen) {
+                                Modifier
+                            } else {
+                                Modifier.xunjiBarSurface(
+                                    barBackdrop,
+                                    // 圆角取**条高的一半** = 25dp：只能用这个值，
+                                    // 小于它两端就不是规则半圆（上一版 22dp 在高 50dp 的条上
+                                    // 还差 3dp，看着就是「两头有点方」）。
+                                    corner = SELECTION_MENU_H / 2,
+                                )
+                            },
+                        ),
                 ) {
-                    // 「返回」放**最上面**（对照小米那张卡片：最上面就是一条 ←）
-                    if (formatMode) {
-                        SelectionMenuItem(id = "back", onClick = { formatMode = false })
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 14.dp),
-                            thickness = 1.dp,
-                            color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                        )
+                Row(
+                    modifier = Modifier
+                        // 横排图标条（对照小米笔记那条工具栏：图标一排、间距均匀、不需竖滚）。
+                        // 项数多了**横向可滑**；不再用 verticalScroll ——
+                        // 竖排那版就是因为要竖滚，卡片右缘出现了一条滚动条（用户截图里那条灰线）。
+                        .widthIn(max = menuMaxW)
+                        .horizontalScroll(menuScroll)
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
+                    // 「返回」放**最左**（横排条里它退到第一格）
+                    // ⚠️ 这个 if 必须**立刻闭合**在这里：菜单项要说「不管什么模式都渲染」。
+                    // 上一版把 `} else {` 连同这个 `}` 一起删掉，于是这段 if 一直没闭合、
+                    // 把后面的「渲染菜单项」整段圈了进去 —— 正常划词（formatMode=false）时
+                    // 一项都不渲染，界面上只剩一张**空卡片**（空胶囊就是这么来的）。
+                    // ⚠️ 「返回（←）」这颗**已按用户要求去掉**（2026-12-22）：
+                    //    格式排不再有它，退出方式改为「点面板外面收起」或重新选一段文字。
                     // 「格式」那一排是临时换出来的（点返回就收），不参与显示隐藏配置；
                     // 主排按设置里的顺序与隐藏项渲染，全被藏了则回落到默认那排。
-                    val barIds = if (formatMode) {
+                    val fullIds = if (formatMode) {
                         if (formatMoreMode) formatMoreBarIds else formatBarIds
                     } else {
                         selectionBarFullOrder(settings)
                             .filter { it !in settings.selectionBarHidden }
                             .ifEmpty { selectionBarIds }
                     }
-                    barIds.forEach { barId ->
-                        SelectionMenuItem(
-                            id = barId,
-                            speaking = speaking,
-                            onClick = {
+                    /**
+                     * 2026-12-22 用户澄清「更多去掉、剩下的改为滑动」说的是**格式排**，
+                     * 主排（外面这条）那颗「更多 ⋮」要照旧留着 —— 主排还是老规矩：
+                     * **最多显示 5 项**（`SELECTION_BAR_MAIN_MAX`），其余收进末尾的「更多 ⋮」。
+                     *
+                     * 两排的区别：
+                     *  · 主排：5 项 + 「更多 ⋮」（数量固定、不靠滑动找功能，照小米笔记那条）；
+                     *  · 格式排：**不限项数、整条横滑**（B I U S A ｜ H1 H2 H3 ≡ ❝ ✕ 一路滑过去）。
+                     */
+                    val shownIds = if (formatMode) fullIds else fullIds.take(SELECTION_BAR_MAIN_MAX)
+                    val moreIds = if (formatMode) emptyList() else fullIds.drop(SELECTION_BAR_MAIN_MAX)
+                    /**
+                     * 点了某一项之后要做什么（**主排那一格**与**「更多」菜单里那一行**共用）。
+                     * 抽成函数的原因：有两个入口，防抖与日志只该有一份 —— 两边各写一套迟早走偏。
+                     */
+                    fun runBarAction(barId: String) {
                                 // —— 连点防抖 ——
                                 // 划词浮层的按钮大多「执行一次就有副作用」：待办会新建一张清单、
                                 // 剪切/删除会改正文。手指抖一下连点两下，就会建出两张一样的清单。
@@ -2005,7 +2860,7 @@ fun EditorScreen(
                                         "忽略连点（${selectionBarLabel(barId)}，距上次 " +
                                             "${now - lastBarActionAt}ms）",
                                     )
-                                    return@SelectionMenuItem
+                                    return
                                 }
                                 lastBarActionAt = now
 
@@ -2068,13 +2923,132 @@ fun EditorScreen(
                                     "moreBack" -> formatMoreMode = false
                                     "indent" -> indentSelection(out = false)
                                     "outdent" -> indentSelection(out = true)
+                                    // —— 标题级别（小米的 H1 / H2 / H3）——
+                                    "h1" -> applyHeadingLevel(1)
+                                    "h2" -> applyHeadingLevel(2)
+                                    "h3" -> applyHeadingLevel(3)
+                                    // —— 清除格式（小米那颗橡皮）：把选区里所有行内标记去掉 ——
+                                    "clearFormat" -> clearInlineFormat()
                                     "back" -> formatMode = false
                                 }
-                            },
-                        )
                     }
+
+                    // 2026-12-22：主排只摆前 [SELECTION_BAR_MAIN_MAX] 项，多的进「更多 ⋮」；
+                    // 格式排整排全渲染（它本来就可横滑）。
+                    shownIds.forEach { barId ->
+                        // 「格式」排：字形格（B / I / U̲ / S̶ / A̲ / H1-H3）+ 橡皮 + 列表/引用；
+                        // 分组处各压一条竖线（对照小米那条的 ｜）
+                        if (formatMode && (formatGlyphOf(barId) != null ||
+                                barId in setOf("clearFormat", "list", "quote")
+                            )
+                        ) {
+                            if (barId == "h1" || barId == "clearFormat") {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(horizontal = 5.dp)
+                                        .width(1.dp)
+                                        .height(20.dp)
+                                        .background(
+                                            MiuixTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                        ),
+                                )
+                            }
+                            FormatGlyphItem(
+                                id = barId,
+                                tint = MiuixTheme.colorScheme.onSurface,
+                                onClick = { runBarAction(barId) },
+                            )
+                        } else {
+                            SelectionMenuItem(
+                                id = barId,
+                                speaking = speaking,
+                                onClick = { runBarAction(barId) },
+                            )
+                        }
                     }
+                    // —— 主排末尾那颗「更多 ⋮」 ——
+                    // 只在「确实还有没显示的项」时才出现（10 项默认阵容 → 5 项 + 更多 5 项）。
+                    // 锚点写法照官方 demo：**按钮与 OverlayListPopup 同一个 Box 里当兄弟**，
+                    // 这样定位器拿到的锚点才是这颗按钮；放 Box 外面会拿到整屏矩形，
+                    // 菜单就跑到屏幕角落去了（底栏那组小菜单踩过这个坑）。
+                    if (moreIds.isNotEmpty()) {
+                        Box {
+                            SelectionMenuItem(
+                                id = "moreSel",
+                                onClick = {
+                                    selectionMoreOpen = true
+                                    AppLog.info(
+                                        "划词",
+                                        "打开更多｜${moreIds.size} 项：" +
+                                            moreIds.joinToString(" / ") { selectionBarLabel(it) },
+                                    )
+                                },
+                            )
+                            OverlayListPopup(
+                                show = selectionMoreOpen,
+                                // 「永远弹在锚点上方」：默认定位器只看窗口，浮层贴底时会往下弹、出屏
+                                popupPositionProvider = XunjiAbovePositionProvider,
+                                enableWindowDim = false,
+                                onDismissRequest = { selectionMoreOpen = false },
+                            ) {
+                                ListPopupColumn {
+                                    moreIds.forEachIndexed { index, childId ->
+                                        DropdownImpl(
+                                            item = DropdownItem(
+                                                text = selectionBarLabel(childId),
+                                                icon = { m ->
+                                                    Icon(
+                                                        imageVector = selectionBarIcon(
+                                                            childId,
+                                                            speaking,
+                                                        ) ?: MiuixIcons.Symbol.More.toImageVector(),
+                                                        contentDescription = null,
+                                                        modifier = m,
+                                                        tint = if (childId == "delete") {
+                                                            MiuixTheme.colorScheme.error
+                                                        } else {
+                                                            MiuixTheme.colorScheme.onSurface
+                                                        },
+                                                    )
+                                                },
+                                            ),
+                                            optionSize = moreIds.size,
+                                            isSelected = false,
+                                            index = index,
+                                            onSelectedIndexChange = {
+                                                // 先关菜单再执行：动作里可能会重设选区，
+                                                // 反过来会让菜单留在屏幕上没人收
+                                                selectionMoreOpen = false
+                                                runBarAction(childId)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }   // Row（可滑的那排）结束
+                // 右边还有格子没露出来 → 压一条渐隐（滑到头就自己消失），
+                // 与编辑器底栏同一套口径（用户 2026-12-22：「剩下的像这个底栏一样靠滑动显示」）。
+                if (!selectionMoreOpen && menuScroll.canScrollForward) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(16.dp)
+                            .fillMaxHeight()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        solidContainerColor(
+                                            MiuixTheme.colorScheme.background.luminance() < 0.5f,
+                                        ),
+                                    ),
+                                ),
+                            ),
+                    )
                 }
+                }   // Box（浮层外壳）结束
             }
 
             // —— 查找与替换：匹配表在上面算好了（正文或关键词一变就重算） ——
@@ -2110,13 +3084,103 @@ fun EditorScreen(
 
             // 底栏那排：读「已选中且在显示范围内的前 5 个」（见文件末尾 editorBarVisibleIds）
             val editorBarItems = editorBarVisibleIds(settings)
+            /**
+             * 底栏胶囊的**实测宽度**（px），给上面的快捷输入栏对齐用。
+             *
+             * 为什么用实测而不是拿公式算：底栏宽度是**内容撑出来的**
+             * （几颗按钮 × 48dp + 间距 + 内边距），而按钮数量可以随时在设置里改 ——
+             * 写死一个数只能对上一时；量出来则永远一致。
+             * 0 表示还没量到（首帧），那时快捷栏退回「封顶在可用宽」。
+             */
+            var editorBarWidthPx by remember { mutableStateOf(0) }
             // 底栏不在场时（选了字 / 查找 / 录音）把小菜单也收起来，
             // 否则工具栏一回来，那个小菜单会自己又冒出来
             LaunchedEffect(hasSelection, showFind, recording) {
                 if (hasSelection || showFind || recording) openGroup = null
             }
-            // 查找面板和底部工具栏占同一处，查找时让工具栏退场
-            if (!hasSelection && !showFind && !recording) {
+            // 自绘面板不在系统弹层里，返回键得自己接：面板开着时先收面板，
+            // 别一按返回就退到笔记列表（miuix 的弹层自带返回处理，自绘这版没有）。
+            BackHandler(enabled = showStyleSheet) { showStyleSheet = false }
+            // —— 样式面板（自绘版：底栏永远在）——
+            // ⚠️ 这里**故意不用 XunjiBottomSheet**：miuix 的底部弹层渲染在应用根 Scaffold
+            //    的弹层宿主里（窗口级 Popup），层级永远高于页面自己画的底栏 ——
+            //    面板一开，底栏整条被盖住（用户原话「做什么操作这底栏都得在」）。
+            //    自绘这版和底栏同处一个 Box，并且**声明在底栏之前**（同层里后声明的画在
+            //    上层）→ 面板从底栏上沿弹出来，底栏始终看得见、也点得到。
+            // 版式参考**苹果备忘录**那张（用户给的截图）：
+            //  · 标题靠左 + 右侧一颗 ✕（关面板）；
+            //  · 胶囊**一条装一排**，选中 = 实心主题色 + 白字；
+            //  · 面板内容**只有「样式」**（字号 / 行距 / 对齐 / 字体）——
+            //    「格式」那三排（段落样式 / 字符格式 / 列表与缩进）已按用户要求去掉。
+            XunjiInlineSheet(
+                show = showStyleSheet,
+                title = "样式",
+                onDismissRequest = { showStyleSheet = false },
+                modifier = Modifier.matchParentSize(),
+                // 面板底边停在底栏上沿：底栏高 60dp + 一条 16dp 的缝
+                bottomReserve = XunjiBar.height + 16.dp,
+                // **窄卡片**（不铺满整屏）：244dp ≈ 屏宽 62%（用户：「不要太宽」）。
+                // 四排每段仍有 ~55dp，「标准 / 特大」这些两字标签放得下。
+                maxWidth = 244.dp,
+                // 玻璃采样层用 **bodyBackdrop**（编辑器正文那一层，底栏用的也是它）：
+                // 原来面板采的是「应用根那一层」，而面板自己就在层内 → 自我采样 → 一画玻璃就崩
+                //（2026-12-21 用户：「无材质不闪退，其余都闪退」）。
+                backdrop = barBackdrop,
+                // 2026-12-21 用户：「右上角的叉去掉」——不传 endAction，标题就回到居中。
+                // （面板照样能关：点遮罩区、或按返回键都行。）
+            ) {
+                // 面板就只有这四排（字号 / 行距 / 对齐 / 字体）。
+                Column(
+                    // 卡片内距：左右 14（比原来 12 松一点，胶囊不顶到卡片边）
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+                ) {
+                    // **只保留「样式」内容**（2026-12-21 用户：「保留样式，格式内容去掉」）。
+                    // 原来上面还有三排「格式」——段落样式 / 字符格式 / 列表与缩进，
+                    // 那是给**选中的文字**套 Markdown 标记用的，属于「格式」，已整排删掉。
+                    // 这里留下的四排都是**整篇笔记**的显示样式。
+
+                        StyleCapsuleRow(
+                            options = bodySizeLabels.map { CapsuleOption(label = it) },
+                            selectedIndex = note.bodySizeIndex.coerceIn(0, bodySizeLabels.lastIndex),
+                            onSelect = { index -> repo.updateNote(noteId) { it.copy(bodySizeIndex = index) } },
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        StyleCapsuleRow(
+                            options = lineHeightLabels.map { CapsuleOption(label = it) },
+                            selectedIndex = note.lineHeightIndex.coerceIn(0, lineHeightLabels.lastIndex),
+                            onSelect = { index -> repo.updateNote(noteId) { it.copy(lineHeightIndex = index) } },
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        StyleCapsuleRow(
+                            options = alignLabels.map { CapsuleOption(label = it) },
+                            selectedIndex = note.alignIndex.coerceIn(0, alignLabels.lastIndex),
+                            onSelect = { index -> repo.updateNote(noteId) { it.copy(alignIndex = index) } },
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        StyleCapsuleRow(
+                            options = fontLabelsFor(customFonts).map {
+                                CapsuleOption(label = it, mono = it == "等宽")
+                            },
+                            selectedIndex = note.fontIndex.coerceIn(0, fontLabelsFor(customFonts).lastIndex),
+                            onSelect = { index -> repo.updateNote(noteId) { it.copy(fontIndex = index) } },
+                        )
+                    Spacer(Modifier.height(6.dp))
+                }
+            }
+
+            // —— 编辑器底栏：**始终在** ——
+            // 2026-12-21 用户：「这模式底栏也要显示」（截图＝划词浮层打开时那条栏没了），
+            // 加上更早那句「做什么操作这底栏都得在」—— 所以这里不再排除任何模式。
+            //
+            // 原来的条件是 `!hasSelection && !showFind && !recording`：
+            //  · hasSelection 一为真（选中一个字）整条栏就退场 → 正是用户截图那一幕；
+            //  · showFind 也早就不用让位了 —— 查找条 2026-12-20 起挪到了顶栏；
+            //  · recording 那条「正在录音」浮条改成**抬到底栏上方**（见上面那段），
+            //    于是两者可以并存，不必二选一。
+            //
+            // 条件留成「这排非空」而不是 `if (true)`：万一将来用户把按钮全关掉，
+            // 这里就不会渲染一条空胶囊（那是更早踩过的坑）。
+            if (editorBarItems.isNotEmpty()) {
                 // 包一层 Box：一是给下面那个小菜单当「锚点父节点」（miuix 的定位器按父布局
                 // 的窗口位置定位，空间不够会自动翻到上方 —— 底栏在屏幕最下面，正好往上弹）；
                 // 二是让底栏的落点/材质修饰符只写一次。
@@ -2127,86 +3191,309 @@ fun EditorScreen(
                         .navigationBarsPadding()
                         .padding(bottom = 12.dp),
                 ) {
+                // 胶囊 + 横向溢出滚动（2026-12-21 用户：「像这样大字体的怎么办」）：
+                // 原来整排按内容自适应、**没有兜底** —— 字体放大或标签变长时，
+                // 胶囊会一直长到溢出屏幕（实测 319dp / 可用 334dp，只剩 15dp 余量）。
+                //
+                // ⚠️ **封顶值改成「一屏几颗」**（2026-12-24 用户：「像右上角一样，
+                //    多的隐藏，看滑动显示」）：
+                //    以前封的是「屏宽 − 36dp」，于是「能撑多宽就撑多宽」——
+                //    6 颗正好压线时，右端那条渐隐会一直亮着提示「还有内容」，
+                //    看着像没放好；多一颗少一颗也看不出来。
+                //    现在和右上角菜单同一个思路：**一屏就放 [EDITOR_BAR_VISIBLE] 颗**，
+                //    多的那几颗不在这一屏里，横向滑出来才看到（右端渐隐同理）。
+                val barAvailableW = with(LocalDensity.current) {
+                    minOf(
+                        LocalConfiguration.current.screenWidthDp.dp - 36.dp,
+                        editorBarVisibleWidth(),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .height(XunjiBar.height)
+                        .widthIn(max = barAvailableW)
+                        // 量下自己的宽度，交给快捷输入栏对齐（两条胶囊一样大）
+                        .onSizeChanged { editorBarWidthPx = it.width }
+                        .xunjiBarSurface(barBackdrop),
+                    contentAlignment = Alignment.Center,
+                ) {
+                val barScroll = rememberScrollState()
                 Row(
                     modifier = Modifier
-                        // 尺寸与材质都跟主底栏走（见 XunjiBar）
-                        .height(XunjiBar.height)
-                        .xunjiBarSurface(bodyBackdrop)
+                        .horizontalScroll(barScroll)
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     // 通用渲染：图标 / 标题 / 动作全来自上面那份登记表（面板与底栏同源）。
                     // 分组（插入 / 导出）点一下是弹小菜单，不是直接执行。
+                    //
+                    // 2026-12-21 对照小米笔记的编辑器底栏（那条大圆角胶囊）：它是**纯图标**、
+                    // 图标更大（约 24dp）、五~六颗等距排开。所以这里也按那个口径走：
+                    // 图标 22 → 24dp、每颗一个图标格宽（48dp）、缝 6dp，整体居中。
+                    //
+                    // 文字（图标下面那行）保留着，但**默认不显示**（见 AppSettings.hiddenSmallTextSpots）：
+                    // 长标签（「转待办清单」）会把胶囊撑歪、字体一放大就溢出。
+                    // 想看文字：设置 → 外观与主题 → 界面小字 → 把「悬浮底栏的文字」关掉。
+                    val barLabelsVisible =
+                        !LocalSmallTextPolicy.current.hides(SMALL_TEXT_BAR_EDITOR)
                     editorBarItems.forEach { barId ->
                         val isGroup = barId in editorGroupIds
-                        IconButton(
-                            onClick = {
-                                haptics.tap()
-                                if (isGroup) openGroup = if (openGroup == barId) null else barId
-                                else runAction(barId)
-                            },
-                            backgroundColor = Color.Transparent,
-                            minWidth = 48.dp,
-                            minHeight = 48.dp,
-                        ) {
-                            Icon(
-                                imageVector = if (isGroup) groupIcon(barId) else actionIcon(barId),
-                                contentDescription = if (isGroup) groupLabel(barId) else actionLabel(barId),
-                                modifier = Modifier.size(22.dp),
-                                tint = if ((isGroup && openGroup == barId) || (!isGroup && actionActive(barId))) {
-                                    MiuixTheme.colorScheme.primary
-                                } else {
-                                    MiuixTheme.colorScheme.onSurface
+                        // 锚点父节点：那颗分组按钮自己包一层 Box ——
+                        // miuix 的弹层按**父布局**定位（官方 demo 就是「Box { 按钮; 弹层 }」）。
+                        // ⚠️ 别把弹层放到这层 Box 外面（2026-12-21 踩过）：锚点一旦变成整条屏宽的
+                        //    外层 Box，小菜单就跑到屏幕左下角（用户录屏里的 bug）。
+                        Box {
+                            IconButton(
+                                onClick = {
+                                    haptics.tap()
+                                    if (isGroup) openGroup = if (openGroup == barId) null else barId
+                                    else runAction(barId)
                                 },
-                            )
+                                backgroundColor = Color.Transparent,
+                                minWidth = EDITOR_BAR_ITEM_W,
+                                minHeight = 48.dp,
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = if (isGroup) groupIcon(barId) else actionIcon(barId),
+                                        contentDescription = if (isGroup) groupLabel(barId) else actionLabel(barId),
+                                        modifier = Modifier.size(24.dp),
+                                        tint = if ((isGroup && openGroup == barId) || (!isGroup && actionActive(barId))) {
+                                            MiuixTheme.colorScheme.primary
+                                        } else {
+                                            MiuixTheme.colorScheme.onSurface
+                                        },
+                                    )
+                                    if (barLabelsVisible) {
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            // 底栏用**短标签**（editorBarLabel，最多两个字）：
+                                            // 长文案（「拍照插入图片」7 字）会把胶囊撑到溢出
+                                            text = if (isGroup) groupLabel(barId) else editorBarLabel(barId),
+                                            style = MiuixTheme.textStyles.footnote2.copy(fontSize = 9.sp),
+                                            color = if ((isGroup && openGroup == barId) ||
+                                                (!isGroup && actionActive(barId))
+                                            ) {
+                                                MiuixTheme.colorScheme.primary
+                                            } else {
+                                                // 图标近黑、文字略淡一档（与主页底栏同一套层次）
+                                                MiuixTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                                            },
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                            // 分组小菜单：**贴这颗按钮上方**弹出来。
+                            // 它是这个 Box 的子项 ⇒ 定位器拿到的锚点就是这颗按钮。
+                            if (isGroup) {
+                                val openAction = editorActionGroups.firstOrNull { it.id == openGroup }
+                                OverlayListPopup(
+                                    show = openGroup == barId,
+                                    // 一定要用「永远在上方」的定位器：默认那个会被键盘骗去往下弹
+                                    popupPositionProvider = XunjiAbovePositionProvider,
+                                    enableWindowDim = false,
+                                    onDismissRequest = { openGroup = null },
+                                ) {
+                                    ListPopupColumn {
+                                        val children = openAction?.children.orEmpty()
+                                        children.forEachIndexed { index, childId ->
+                                            DropdownImpl(
+                                                item = DropdownItem(
+                                                    text = actionLabel(childId),
+                                                    summary = actionSummary(childId),
+                                                    icon = { m ->
+                                                        Icon(
+                                                            imageVector = actionIcon(childId),
+                                                            contentDescription = null,
+                                                            modifier = m,
+                                                        )
+                                                    },
+                                                ),
+                                                optionSize = children.size,
+                                                isSelected = false,
+                                                index = index,
+                                                onSelectedIndexChange = {
+                                                    val target = childId
+                                                    openGroup = null
+                                                    runAction(target)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
+                    }   // 那排按钮的 forEach 结束（快捷输入已拆成独立浮条）
+                }   // Row（可滑的那排）结束
+                    // 右边还有按钮没露出来 → 压一条底色渐隐（滑到头就自己消失）。
+                    // 用栏身自己的本色铺，别用半透明白 —— 那会在栏右端拖出一条更白的尾巴。
+                    if (barScroll.canScrollForward) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .width(16.dp)
+                                .fillMaxHeight()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            Color.Transparent,
+                                            solidContainerColor(
+                                                MiuixTheme.colorScheme.background.luminance() < 0.5f,
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                        )
                     }
                 }
 
-                // —— 分组小菜单（小米笔记那颗回形针的用法）——
-                // 白底圆角卡片、左侧图标 + 文字，贴在这颗按钮上方弹出来；
-                // 定位器由 miuix 给（没空间自动翻上方），点空白处按 onDismissRequest 收起。
-                val openAction = editorActionGroups.firstOrNull { it.id == openGroup }
-                OverlayListPopup(
-                    show = openAction != null,
-                    enableWindowDim = false,
-                    onDismissRequest = { openGroup = null },
+                }
+            }
+
+            // —— 快捷输入栏（**独立的浮条**，浮在底栏正上方）——
+            // 2026-12-24：它曾经并进底栏那条胶囊里（为了省地方），但两条毫不相干的东西
+            // 挤在同一条上看着就是一个东西，用户不认（「怎么放一起了」）—— 拆回独立一条。
+            //
+            // 出现条件两条：
+            //   · **正文聚焦**：光标不在正文里时这排符号没有用处，白占一块屏幕；
+            //   · **不在录音**：底栏正上方那个位置已经被「正在录音 + 时长 + 停止」占着，
+            //     两条会正好叠在一起（录音条更要紧，这里让位）。
+            //
+            // 位置算法与录音条同一口径：底栏高 + 底栏自己的下边距(12dp) + 8dp 缝
+            // = XunjiBar.height + 20dp —— 键盘、导航条的影响由同一套
+            // imePadding / navigationBarsPadding 承担，浮条会跟着键盘一起抬。
+            if (settings.editorQuickBar && bodyFocused.value && !recording) {
+                // **宽度与底栏完全一致**（2026-12-24 用户：「改成一样大」）：
+                // 两条胶囊一上一下叠着、宽窄不一，看着像没对齐的半成品。
+                // 取底栏的**实测宽度**（见 editorBarWidthPx），于是底栏加/减一颗按钮，
+                // 这条也会跟着变 —— 永远一样宽，不用手写任何数字。
+                // 还没量到（首帧）时退回「封顶在可用宽」。
+                val quickAvailableW = with(LocalDensity.current) {
+                    LocalConfiguration.current.screenWidthDp.dp - 36.dp
+                }
+                val sharedWidth: Dp? = with(LocalDensity.current) {
+                    if (editorBarWidthPx > 0) editorBarWidthPx.toDp() else null
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .imePadding()
+                        .navigationBarsPadding()
+                        .padding(bottom = XunjiBar.height + 20.dp),
                 ) {
-                    ListPopupColumn {
-                        val children = openAction?.children.orEmpty()
-                        children.forEachIndexed { index, childId ->
-                            DropdownImpl(
-                                item = DropdownItem(
-                                    text = actionLabel(childId),
-                                    summary = actionSummary(childId),
-                                    icon = { m ->
-                                        Icon(
-                                            imageVector = actionIcon(childId),
-                                            contentDescription = null,
-                                            modifier = m,
-                                        )
-                                    },
-                                ),
-                                optionSize = children.size,
-                                isSelected = false,
-                                index = index,
-                                onSelectedIndexChange = {
-                                    val target = childId
-                                    openGroup = null
-                                    runAction(target)
+                    Box(
+                        modifier = Modifier
+                            .height(XunjiBar.height)
+                            // 有实测宽度就**定宽**（和底栏一模一样）；没有就先封顶
+                            .then(
+                                if (sharedWidth != null) {
+                                    Modifier.width(sharedWidth)
+                                } else {
+                                    Modifier.widthIn(max = quickAvailableW)
                                 },
+                            )
+                            .xunjiBarSurface(barBackdrop),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val quickScroll = rememberScrollState()
+                        Row(
+                            modifier = Modifier
+                                .horizontalScroll(quickScroll)
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            QuickBarIcon(label = "光标左移", mirrored = true) {
+                                haptics.tap()
+                                moveCaretBy(-1)
+                            }
+                            QuickBarIcon(label = "光标右移", mirrored = false) {
+                                haptics.tap()
+                                moveCaretBy(1)
+                            }
+                            // 分隔线：把「光标微移」和「符号」两段分开
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = 6.dp)
+                                    .width(1.dp)
+                                    .height(20.dp)
+                                    .background(
+                                        MiuixTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                    ),
+                            )
+                            quickBarSymbols.forEach { sym ->
+                                Box(
+                                    modifier = Modifier
+                                        .width(30.dp)
+                                        .height(40.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            haptics.tap()
+                                            insertQuickSymbol(sym)
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = sym,
+                                        style = MiuixTheme.textStyles.main.copy(fontSize = 16.sp),
+                                        color = MiuixTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                        // 右边还有符号没露出来 → 压一条底色渐隐（滑到头就自己消失）
+                        if (quickScroll.canScrollForward) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .width(16.dp)
+                                    .fillMaxHeight()
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                Color.Transparent,
+                                                solidContainerColor(
+                                                    MiuixTheme.colorScheme.background.luminance() < 0.5f,
+                                                ),
+                                            ),
+                                        ),
+                                    ),
                             )
                         }
                     }
-                }
                 }
             }
 
             // —— 沉浸式顶部：返回 / 更多（无底色；上滑时顶部渐进模糊） ——
             Box(modifier = Modifier.align(Alignment.TopStart)) {
                 XunjiTopBarBandHost(
+                    // ⚠️ **不再按内容长度关这条模糊带**（2026-12-23 第二次定案，真因在「采样层没裁边界」）：
+                    //    上一版为了止崩，让超过 20 行的正文干脆不启用模糊带 —— 结果是不崩了，
+                    //    但长文档上滑时顶栏再没有渐进模糊（用户实测：「不崩但没渐进式模糊」）。
+                    //    回头核对链条发现崩的不是模糊本身，而是**模糊带采样的那张页面层**：
+                    //    XunjiPage 的采样层没裁边界，滚动容器把整篇正文按 3691px 画进去，
+                    //    于是采样方（也就是这条带子）要为一张「与正文等高的巨图」建纹理
+                    //    ⇒ native 分配失败 ⇒ 崩（所以「关了就没啥事」：没人采样就不光栅化）。
+                    //    修法：XunjiPage / XunjiApp 的采样层都加 clipToBounds（缓冲从此= 可视区一屏），
+                    //    模糊带对所有长度恢复。
                     enabled = settings.progressiveBlur,
+                    // ⚠️ **改采「正文层」而不是 XunjiPage 那层页面采样层**（2026-12-23，同时解掉两个坑）：
+                    //    ① **自我引用**：这条带子是画在页面**内容里面**的（它要悬在正文上方），
+                    //       而 XunjiPage 那层录的就是整页内容 —— 采它等于「录制时读自己」，
+                    //       就是 2026-12-18 确诊过的那个反馈环（Pexiov 的顶栏在内容层外面，所以它没事）。
+                    //    ② **缓冲尺寸**：正文层已 clipToBounds（可视区一屏），页面层也补了同样的裁剪，
+                    //       两者都不再随正文长度涨；采小的一层更省。
+                    //    正文层里的滚动正文正好就是「带子底下的像素」，观感不变；
+                    //    上面那块（正文还没滑上来时）本来就是底色，不需要糊。
+                    backdrop = if (bodyLayerNeeded) bodyBackdrop else null,
                     progress = { blurProgress.value },
                     // 关掉模糊时顶栏铺笔记底色（编辑器整页都是有色的，不能用页面默认底色）
                     disabledBackground = pageBackground,
@@ -2249,7 +3536,7 @@ fun EditorScreen(
                                 findQuery = ""
                                 replaceQuery = ""
                             },
-                            backdrop = bodyBackdrop,
+                            backdrop = barBackdrop,
                         )
                     } else {
                     Row(
@@ -2431,24 +3718,35 @@ fun EditorScreen(
                                 show = showSheet,
                                 anchorRect = menuAnchorRect,
                                 onDismissRequest = { showSheet = false },
+                                // 一屏 **6 行**（2026-12-24 用户：「做上角就显示六个，
+                                // 最后一个还是移动到回收站」）。
+                                // 可见序 = 标签 / 移动到 / 加入收藏 / 新增? / 手绘涂鸦 / 移到回收站 ——
+                                // 正好把「移到回收站」钉在第 6 行，第 7 行之后要往下滑。
+                                maxRows = 6,
                             ) {
-                                // 内容按「笔记操作」的配置渲染（显示 / 隐藏 / 排序）。
-                                // **互斥**：底栏正显示着的操作（含「插入」「导出」两颗分组按钮里那些）
-                                // 不再出现在这里 —— 同一个操作只在一处。
-                                val onBar = editorBarItemsOnBar(settings)
+                                // 内容**只看这份菜单自己的配置**（显示 / 隐藏 / 排序）。
+                                // ⚠️ 2026-12-24 用户定：「底栏和右上角这个彻底分开」——
+                                //    这里**不再**把「底栏正显示着的操作」滤掉。
+                                //    以前两边互相牵制：底栏关掉一项，它会自动跑到这个菜单里；
+                                //    而这份菜单里也永远看不到底栏占用着的那几项，两个清单互相影响、
+                                //    谁也说不清哪一项归谁管。现在两份清单彼此独立：
+                                //    菜单归菜单（noteMenuOrder / noteMenuHidden），
+                                //    底栏归底栏（editorBarOrder / editorBarHidden）。
+                                //    于是同一个操作**可以**两边都有 —— 想要哪种由用户自己摆。
                                 val menuIds = noteMenuFullOrder(settings)
+                                    // 只有「归菜单」的项会出现在这里 —— 归底栏 / 分组里的项
+                                    // 一律不在此出现（见 noteMenuOwnedIds 的说明）
+                                    .filter { it in noteMenuOwnedIds() }
                                     .filter { it !in settings.noteMenuHidden }
-                                    .filter { it !in onBar }
                                     // 版本历史关掉后入口也一起收起来（点进去只会看到空列表）
                                     .filter { it != "history" || settings.revisionEnabled }
-                                // 「取消提醒」不进配置：它只在设了提醒时才有意义，且要紧跟「设置提醒」
-                                val rows = if (note.reminderAt > 0) {
-                                    menuIds.flatMap { id ->
-                                        if (id == "reminder") listOf(id, "unreminder") else listOf(id)
-                                    }
-                                } else {
-                                    menuIds
-                                }
+                                val rows = menuIds
+                                // ⚠️ 「取消提醒」**不再作为菜单里的一行**（2026-12-21 用户：
+                                //    「提醒过了，这个取消提醒就不应该存在」）。
+                                // 它只在「这条笔记确实有一个还没到点的提醒」时才有意义，
+                                // 常驻菜单会让没有提醒的笔记也挂着一条取消 —— 看着就是 bug。
+                                // 现在改成：点「设置提醒」进日期弹窗，弹窗顶部才出现「取消提醒」
+                                // （见下面 XunjiDatePickerDialog 的 extraAction）。
                                 rows.forEach { opId ->
                                     XunjiMenuRow(
                                         icon = actionIcon(opId),
@@ -2583,97 +3881,39 @@ fun EditorScreen(
         }
 
 
-        // —— 样式面板 ——
+
+        // —— 选择文件夹 ——
+        // —— 大纲面板 ——
         XunjiBottomSheet(
-            show = showStyleSheet,
-            onDismissRequest = { showStyleSheet = false },
-            title = "样式",
+            show = showOutline,
+            onDismissRequest = { showOutline = false },
+            title = "大纲",
             insideMargin = DpSize(0.dp, 0.dp),
         ) {
-            // 为什么用「一张卡多行」而不是「一行一张卡」（2026-12-20 用户反馈「太大」）：
-            // 原来 7 行 = 7 张 SettingsCard，每张卡自身还有上下外边距与内距，
-            // 整块占掉屏幕约 84%，最下面几行要滚才看得到。
-            // 现在全部塞进**一张卡**、行间只用一条细分隔线 —— 矮了一半，也更像设置页那种成组的样子。
             Column {
-                SettingsCard {
-                    // 前 3 行是「Aa」那套格式功能（对照 memo-notes 的格式面板）。
-                    // 段落样式按**光标所在段**高亮；字符/列表两行是「点一下做一次」，不高亮任何一项。
-                    // 「段落样式」各档**按自己的字号显示**（标题大、正文小）—— 一眼看出差别。
-                    StyleOptionRow(
-                        title = "段落样式",
-                        options = paragraphStyleLabels,
-                        selectedIndex = currentParagraphStyle(),
-                        onSelect = { index -> setParagraphStyle(index) },
-                        optionSizes = paragraphStyleSizes,
-                        monoIndexes = setOf(4),
-                    )
-                    StyleRowDivider()
-                    StyleOptionRow(
-                        title = "字符格式",
-                        options = charFormatLabels,
-                        selectedIndex = -1,
-                        onSelect = { index ->
-                            when (index) {
-                                0 -> panelWrapMark("**")
-                                1 -> panelWrapMark("*")
-                                2 -> panelWrapMark("~")
-                                3 -> panelWrapMark("~~")
-                                4 -> panelWrapMark("==")
-                                5 -> panelWrapMark("`")
-                            }
-                        },
-                    )
-                    StyleRowDivider()
-                    StyleOptionRow(
-                        title = "列表与缩进",
-                        options = listIndentLabels,
-                        selectedIndex = -1,
-                        onSelect = { index ->
-                            when (index) {
-                                0 -> panelPrefixLines("- ")
-                                1 -> panelOrderedList()
-                                2 -> panelPrefixLines("- [ ] ")
-                                3 -> panelPrefixLines("> ")
-                                4 -> panelIndent(out = true)
-                                5 -> panelIndent(out = false)
-                            }
-                        },
-                    )
-                    StyleRowDivider()
-                    StyleOptionRow(
-                        title = "正文字号",
-                        options = bodySizeLabels,
-                        selectedIndex = note.bodySizeIndex.coerceIn(0, bodySizeLabels.lastIndex),
-                        onSelect = { index -> repo.updateNote(noteId) { it.copy(bodySizeIndex = index) } },
-                    )
-                    StyleRowDivider()
-                    StyleOptionRow(
-                        title = "行距",
-                        options = lineHeightLabels,
-                        selectedIndex = note.lineHeightIndex.coerceIn(0, lineHeightLabels.lastIndex),
-                        onSelect = { index -> repo.updateNote(noteId) { it.copy(lineHeightIndex = index) } },
-                    )
-                    StyleRowDivider()
-                    StyleOptionRow(
-                        title = "对齐",
-                        options = alignLabels,
-                        selectedIndex = note.alignIndex.coerceIn(0, alignLabels.lastIndex),
-                        onSelect = { index -> repo.updateNote(noteId) { it.copy(alignIndex = index) } },
-                    )
-                    StyleRowDivider()
-                    StyleOptionRow(
-                        title = "字体",
-                        options = fontLabelsFor(customFonts),
-                        selectedIndex = note.fontIndex.coerceIn(0, fontLabelsFor(customFonts).lastIndex),
-                        onSelect = { index -> repo.updateNote(noteId) { it.copy(fontIndex = index) } },
+                if (outlineItems.isEmpty()) {
+                    Text(
+                        text = "正文里还没有标题。用「## 标题」这样的 Markdown 写法，它们就会出现在这里",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
                     )
                 }
-                // 底部只留一点缝（原来 40dp，面板变矮之后显得空）
-                Spacer(Modifier.height(18.dp))
+                outlineItems.forEach { item ->
+                    BasicComponent(
+                        // 层级用缩进表达（每深一层缩 16dp），比在标题旁边写 H2/H3 干净
+                        modifier = Modifier.padding(start = ((item.level - 1) * 16).dp),
+                        title = item.text,
+                        onClick = {
+                            showOutline = false
+                            jumpToOutline(item)
+                        },
+                    )
+                }
+                Spacer(Modifier.height(32.dp))
             }
         }
 
-        // —— 选择文件夹 ——
         XunjiBottomSheet(
             show = showFolderSheet,
             onDismissRequest = { showFolderSheet = false },
@@ -2682,21 +3922,34 @@ fun EditorScreen(
         ) {
             Column {
                 BasicComponent(
-                    title = "不分组",
+                    // 文案与主页那个「移动到」面板统一（2026-12-26 用户：「改」）：
+                    // 「不分组」→「全部」（都是「不属于任何文件夹」那一档）。
+                    title = "全部",
                     onClick = {
                         repo.setFolder(noteId, null)
                         showFolderSheet = false
                         showSnackbar("已移出文件夹")
                     },
                 )
-                folders.forEach { folder ->
+                // 新建：面板**不关**，弹输入框；建完把这条笔记放进去，再一起收起来。
+                BasicComponent(
+                    title = "新建",
+                    onClick = {
+                        newFolderName = ""
+                        showNewFolder = true
+                    },
+                )
+                // 平铺成一列，所以用**完整路径**当标题（同名的子文件夹一眼能分开）；
+                // 顺序按树的显示顺序（父在前、子紧跟），和文件夹管理页看到的一致。
+                repo.allFoldersOrdered().forEach { folder ->
+                    val path = repo.folderPath(folder.id) ?: folder.name
                     BasicComponent(
-                        title = folder.name,
-                        summary = "${repo.noteCountInFolder(folder.id)} 条笔记",
+                        title = path,
+                        summary = "${repo.noteCountDeep(folder.id)} 条笔记",
                         onClick = {
                             repo.setFolder(noteId, folder.id)
                             showFolderSheet = false
-                            showSnackbar("已移动到「${folder.name}」")
+                            showSnackbar("已移动到「$path」")
                         },
                     )
                 }
@@ -2731,27 +3984,148 @@ fun EditorScreen(
                 reminderDay = d
                 reminderStep = 2
             },
+            // 只有**确实存在一条还没到点的提醒**时，才在这里给「取消提醒」。
+            // （菜单里那条常驻的已经删掉，见上面 rows 的注释。）
+            extraAction = if (note.reminderAt > System.currentTimeMillis()) {
+                {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                haptics.tap()
+                                repo.setReminder(noteId, 0L)
+                                ReminderScheduler.cancel(context, noteId)
+                                reminderStep = 0
+                                showSnackbar("已取消提醒")
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.AlarmMuted.toImageVector(),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = MiuixTheme.colorScheme.error,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = "取消提醒",
+                            style = MiuixTheme.textStyles.main,
+                            color = MiuixTheme.colorScheme.error,
+                        )
+                    }
+                }
+            } else {
+                null
+            },
         )
         XunjiTimePickerDialog(
             show = reminderStep == 2,
-            initialHour = 9,
-            initialMinute = 0,
+            // 从打开提醒时算出的时/分开始（不再是写死的 9:00，见上面 reminderHour 的注释）
+            initialHour = reminderHour,
+            initialMinute = reminderMinute,
             onDismiss = { reminderStep = 0 },
+            // 重复方式：摆在滚轮上方（重复是「确定」之前最后要定的一件事）
+            extraContent = {
+                ReminderRepeatPicker(
+                    value = reminderRepeat,
+                    onChange = { reminderRepeat = it },
+                )
+            },
             onConfirm = { hour, minute ->
                 reminderStep = 0
                 val cal = java.util.Calendar.getInstance()
                 cal.set(reminderYear, reminderMonth - 1, reminderDay, hour, minute, 0)
                 cal.set(java.util.Calendar.MILLISECOND, 0)
                 val at = cal.timeInMillis
-                if (at <= System.currentTimeMillis()) {
-                    showSnackbar("请选一个将来的时间")
+                val repeat = ReminderRepeat.normalize(reminderRepeat)
+                // 重复提醒：选到今天**已经过去**的钟点不算错 —— 「每天 08:00」在晚上设，
+                // 下一次自然是明天 08:00（这里就地推到下一个未来时刻）。
+                // 只有「不重复」才要求必须是将来：那时选过去的时间等于什么都没设。
+                val effective = if (repeat == ReminderRepeat.ONCE) {
+                    at
                 } else {
-                    repo.setReminder(noteId, at)
+                    ReminderScheduler.nextOccurrence(at, repeat, System.currentTimeMillis())
+                }
+                if (effective <= 0L) {
+                    // 选到了过去：**明确说清楚**没设上（原来只说「请选一个将来的时间」，
+                    // 用户以为是设好了）。顺便把默认值往后挪一天，免得他再来一次还是错的。
+                    AppLog.info("提醒", "所选时间已过（$at ≤ 现在），未设置")
+                    showSnackbar("这个时间已经过了，没有设置提醒")
+                } else {
+                    repo.setReminder(noteId, effective, repeat)
                     repo.findNote(noteId)?.let { ReminderScheduler.schedule(context, it) }
-                    showSnackbar("已设定提醒")
+                    // 通知被系统关掉时，闹钟照样会响、但用户什么都看不到 —— 这里必须说一句
+                    val repeatTag = ReminderRepeat.shortOf(repeat).let { if (it.isEmpty()) "" else "（$it）" }
+                    val blocked = ReminderScheduler.notificationsBlocked(context)
+                    if (blocked) {
+                        AppLog.warn("提醒", "已设定，但通知权限被关闭")
+                        showSnackbar("已设定提醒$repeatTag（通知被关闭，去系统设置里打开才能看到）")
+                    } else {
+                        showSnackbar("已设定提醒$repeatTag")
+                    }
                 }
             },
         )
+
+        // —— 删除确认 ——
+        // —— 新建文件夹（从「移动到」面板里进来）——
+        XunjiDialog(
+            show = showNewFolder,
+            title = "新建文件夹",
+            summary = "建好后会把这条笔记直接放进去",
+            onDismissRequest = { showNewFolder = false },
+        ) {
+            Column {
+                TextField(
+                    value = newFolderName,
+                    onValueChange = { newFolderName = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = "文件夹名称",
+                )
+                ConfirmButtons(
+                    confirmText = "创建并移动",
+                    onConfirm = {
+                        val name = newFolderName.trim()
+                        if (name.isNotEmpty()) {
+                            val folder = repo.createFolder(name)
+                            repo.setFolder(noteId, folder.id)
+                            showSnackbar("已新建「$name」并移入")
+                        }
+                        newFolderName = ""
+                        showNewFolder = false
+                        showFolderSheet = false
+                    },
+                    onCancel = { showNewFolder = false },
+                )
+            }
+        }
+
+        XunjiDialog(
+            show = confirmDelete,
+            title = if (settings.useTrash) "移到回收站？" else "删除这条笔记？",
+            // 关掉回收站时删除是不可恢复的，这句必须显眼（子行是说明，归小字开关管不合适，
+            // 所以这里直接用完整句子而不是 smallHint）
+            summary = if (settings.useTrash) {
+                "之后可以在「回收站」里还原"
+            } else {
+                "回收站已关闭，删掉就无法恢复了"
+            },
+            onDismissRequest = { confirmDelete = false },
+        ) {
+            ConfirmButtons(
+                confirmText = if (settings.useTrash) "移到回收站" else "删除",
+                onConfirm = {
+                    confirmDelete = false
+                    repo.deleteNote(noteId)
+                    showSnackbar(if (settings.useTrash) "已移到回收站" else "已删除")
+                    nav.pop()
+                },
+                onCancel = { confirmDelete = false },
+            )
+        }
 
         // —— 手绘板 ——
         if (showDrawing) {
@@ -2869,9 +4243,10 @@ fun EditorScreen(
                         },
                     onRemove = { tag -> repo.setTags(noteId, note.tags - tag) },
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(6.dp))
             }
         }
+    }
     }
 }
 
@@ -2986,12 +4361,6 @@ private fun TodoRow(
 }
 
 
-/** 编辑器的一份历史快照（撤销/重做的最小单位）。 */
-private data class EditorSnapshot(
-    val title: String,
-    val content: String,
-    val todos: List<com.xunji.note.data.TodoItem>,
-)
 
 /**
  * ═══════════ 编辑器操作项：统一登记表 ═══════════
@@ -3014,7 +4383,11 @@ internal val editorActionIds = listOf(
     // 不再参与菜单/底栏的显示与排序 —— 与当年「撤销/重做」从底栏收进顶栏同一套口径
     // （见 EditorScreen 顶栏那段）。动作本身还在（runAction("find")）。
     "star", "table", "draw", "record", "camera", "history",
-    "pdf", "html", "duplicate", "delete", "todo", "reminder", "calendar", "folder", "tag",
+    // 2026-12-24 新增的大纲（长笔记导航；正文标题本来就支持 Markdown，缺的只是入口）
+    "outline",
+    // 2026-12-22 抄自椒盐笔记的「格式美化」两项（只动空行，不碰内容）
+    "tidyBlank", "keepOneBlank",
+    "pdf", "html", "snapshot", "txt", "duplicate", "delete", "todo", "reminder", "calendar", "folder", "tag",
     // —— 默认在编辑器底栏那几颗 ——
     "style", "pin", "image",
 )
@@ -3051,7 +4424,10 @@ private val editorActionGroups = listOf(
         id = "export",
         label = "导出",
         icon = MiuixIcons.Symbol.Download.toImageVector(),
-        children = listOf("pdf", "html", "duplicate"),
+        // ⚠️ 2026-12-23 用户要求：「导出为长图」也放进这个分组
+        //    （它原来单独摆在「笔记操作」菜单里，和这几个导出项分散在两处）。
+        // 2026-12-24 加 "txt"：导出纯文本（导入侧本来就认 txt，导出侧一直缺这一档）
+        children = listOf("pdf", "html", "snapshot", "txt", "duplicate"),
     ),
 )
 
@@ -3072,11 +4448,81 @@ internal fun groupIcon(id: String): ImageVector =
         ?: MiuixIcons.Symbol.More.toImageVector()
 
 /**
- * 底栏按钮的默认阵容：三颗老按钮 + 两个分组（分组正好把
- * 「图片 / 拍照 / 录音 / 表格」「导出 PDF / HTML / 复制笔记」收进小菜单）。
+ * 「**永远弹在锚点上方**」的定位器（给编辑器底栏的分组小菜单用）。
+ *
+ * 为什么不用 miuix 默认的 dropdown 定位器（2026-12-21 用户两次贴图说「还是弹在下面」）：
+ * 它按**整个窗口**判断「下方还有没有位置」——
+ * `windowBounds.bottom - anchorBounds.bottom >= popupHeight`，
+ * 而键盘弹出时键盘**也在窗口内**，于是它认定下方有位置 → 菜单往下弹、正好被键盘压住。
+ * 底栏本来就在屏幕最底部，这种菜单只可能往上弹，所以这里直接把它钉在上方。
+ */
+private val XunjiAbovePositionProvider = object : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowBounds: IntRect,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+        popupMargin: IntRect,
+        alignment: PopupPositionProvider.Align,
+    ): IntOffset {
+        // 横向：以按钮中心为准，再夹进窗口（别出屏幕左右边）
+        val centered = anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2
+        val maxX = (windowBounds.right - popupContentSize.width).coerceAtLeast(windowBounds.left)
+        // 纵向：菜单底边贴着按钮顶边；上方真不够就贴着窗口顶（不往下弹）
+        val y = (anchorBounds.top - popupContentSize.height - popupMargin.bottom)
+            .coerceAtLeast(windowBounds.top + popupMargin.top)
+        return IntOffset(centered.coerceIn(windowBounds.left, maxX), y)
+    }
+
+    override fun getMargins(): PaddingValues = PaddingValues(vertical = 8.dp)
+}
+
+/**
+ * 底栏按钮的默认阵容：样式 / 置顶 / **收藏** / 待办 + 两个分组
+ * （分组把「图片 / 拍照 / 录音 / 表格」「PDF / HTML / 长图 / 纯文本 / 复制笔记」收进小菜单）。
+ *
+ * ⚠️ 第三颗是**待办**不是标签（2026-12-21 用户截图核对：那颗是勾选框图标，
+ *    而且「标签」出现在「笔记操作」菜单里）。
+ * 2026-12-24 用户：「把收藏放底栏」—— 收藏与置顶本来就是一对，
+ * 底栏有置顶却没有收藏，用起来别扭（要收藏得去菜单里翻）。
  * 老设置里存过的会被去重覆盖（分组开着时组里的项不单独占位置，见 [editorBarChosen]）。
  */
-private val editorBarDefaultIds = listOf("style", "pin", "tag", "insert", "export")
+/**
+ * 底栏默认阵容：样式 / 置顶 / 收藏 / 待办 + 两个分组（插入 / 导出）。
+ *
+ * ⚠️ 2026-12-24 定案：**「样式」留在底栏**。
+ *    中途我一度把它摘掉改归菜单（误读了用户那句「不是得滑动显示这种」），
+ *    用户随即纠正「谁让你把样式移动到别的地方」—— 功能位置不该动。
+ *    真正该做的是让这 6 颗一屏排得下：每颗宽度收到 44dp
+ *    （见 [EDITOR_BAR_ITEM_W]），于是 6 颗 = 318dp，正常手机不用横向滑。
+ */
+private val editorBarDefaultIds =
+    listOf("pin", "star", "todo", "insert", "export", "style")
+
+/**
+ * **归底栏管**的功能（静态归属，2026-12-24 用户：「一个操作永远只在一处」）。
+ *
+ * 上一版我把「两份清单互相牵制」整个解除之后，两份配置列表里列出的是**同一套东西** ——
+ * 用户看到「留一个空行」在底栏面板和菜单面板各出现一次（重复），
+ * 而分组里的项（PDF / 表格 / 录音 / 拍照…）也跑进了菜单面板（本该待在底栏的分组里）。
+ *
+ * 现在改成**固定归属**：每个功能只归一处，配置面板也只列属于它的那些。
+ *  · 归底栏：[editorBarOwnedIds] + 两个分组（分组的子项只在分组里，两处都不单独列）；
+ *  · 归菜单：登记表里剩下的（见 [noteMenuOwnedIds]）。
+ * 两边不再互相影响，也不会出现同一项列两次。
+ *
+ * ⚠️ 2026-12-24 定案（用户纠正过我一次，这里记下来免得再错）：
+ *    「样式」**留在底栏**。当初用户说「不是得滑动显示这种」，
+ *    指的是**底栏不该需要横向滑**，不是让我把功能搬到别处 ——
+ *    把「样式」挪进菜单是擅自改功能位置，已撤销。
+ *    真正该做的是「让底栏那几颗一屏排得下」：见 [EDITOR_BAR_ITEM_W] 与
+ *    [EDITOR_BAR_VISIBLE] —— 每颗窄一点、一屏放 6 颗，于是 6 颗（含样式）不用滑。
+ */
+internal val editorBarOwnedIds = listOf("style", "pin", "star", "todo")
+
+/** **归「笔记操作」菜单管**的功能：登记表里去掉「归底栏的」与「分组里的」。 */
+internal fun noteMenuOwnedIds(): List<String> =
+    editorActionIds.filter { it !in editorBarOwnedIds && groupOf(it) == null }
 
 /**
  * 编辑器底栏最多同时显示几个按钮。
@@ -3085,7 +4531,50 @@ private val editorBarDefaultIds = listOf("style", "pin", "tag", "insert", "expor
  * 想显示的按钮超过这个数时，靠「底栏按钮」里关掉其余几项来取舍；
  * 关掉的那些**会自动回到「笔记操作」面板里**（见上面的互斥规则）。
  */
-private const val EDITOR_BAR_MAX = 5
+private const val EDITOR_BAR_MAX = 6
+
+/**
+ * 编辑器底栏**每颗的宽度**。
+ *
+ * ⚠️ 2026-12-24 由 48dp 收到 **44dp**：用户要求「底栏那几颗一屏全显示、不用滑」，
+ *    而默认阵容是 6 颗（样式/置顶/收藏/待办 + 插入/导出两个分组）。
+ *    按 48dp 算 6 颗要 342dp，比 393dp 屏的可用宽（357dp）只差一点、
+ *    却比 375dp 屏的可用宽（339dp）**超了** —— 那就会冒出横向滑。
+ *    收到 44dp：6 颗 = 44×6 + 6×5(缝) + 24(两侧内距) = **318dp**，
+ *    375dp 屏也放得下，于是**一律不用滑**。
+ *    图标 22dp 放在 44dp 格里仍然宽裕（原来 48dp 本就是留白偏多的口径）。
+ */
+private val EDITOR_BAR_ITEM_W = 48.dp
+
+/**
+ * 编辑器底栏**一屏放几颗**（多的横向滑动才看到）。
+ *
+ * ⚠️ 2026-12-24 用户最后定的口径：「（样式）放在最后面不就行，隐藏起来需要就滑动」——
+ *    一屏 **5** 颗：置顶 / 收藏 / 待办 / 插入 / 导出；
+ *    第 6 颗「**样式**」往右滑一下就出来。它既没有占掉一屏的位置，也没被拿掉。
+ *
+ * ⚠️ 与 [EDITOR_BAR_MAX] 的区别：那个是「最多能放几颗」（数据层，
+ *    决定「设置 → 底栏按钮」里开关的总数）；这个只是「一屏给人看几颗」。
+ */
+private const val EDITOR_BAR_VISIBLE = 5
+
+/** 一屏颗数对应的宽度：每颗 [EDITOR_BAR_ITEM_W] + 间距 6dp + 两侧内距 12dp×2。 */
+private fun editorBarVisibleWidth(): Dp =
+    EDITOR_BAR_ITEM_W * EDITOR_BAR_VISIBLE + 6.dp * (EDITOR_BAR_VISIBLE - 1) + 24.dp
+
+/**
+ * **正文采样层最多录多少行**；超过就不录这层，底栏/面板的玻璃退化为实色。
+ *
+ * 依据（2026-12-23 探针两轮复现）：42 行（实测正文高 2820px）时，
+ * `layerBackdrop` 录制这层正文**必然**把 App 弄崩 ——
+ * native abort、没有 Java 堆栈（录制缓冲与内容高度同阶，分配失败即 abort）；
+ * 短内容则一切正常。加 `clipToBounds()` 也拦不住，所以只能不录。
+ *
+ * 取舍：这层采样只让玻璃**映出正文的影子**，拿「长笔记必崩」换这点观感不划算。
+ * 阈值取 20 行：日常短笔记仍有玻璃效果，长文档一律走实色兜底。
+ */
+// 这里曾有 BACKDROP_MAX_LINES = 20（长内容不启用模糊带的闸门），2026-12-23 已撤除：
+// 真因是采样层没裁边界（见 XunjiPage 的 clipToBounds 注释），不是「长度」本身。
 
 /** 面板顺序：设置里记过的在前，没记过的按登记表顺序补末尾（和底栏同一套口径）。 */
 internal fun noteMenuFullOrder(settings: AppSettings): List<String> =
@@ -3113,9 +4602,15 @@ private fun expressibleOnBar(id: String) =
  *     这样列表里的开关状态和底栏实际长相永远一致（不会再出现「开关开了却没上底栏」）。
  */
 internal fun editorBarChosen(settings: AppSettings): List<String> {
+    // ⚠️ 只在「归底栏的项」+ 分组里取（见 [editorBarOwnedIds]）。
+    //    存档里若留着归菜单那些项（早期版本可以往底栏塞任何东西），这里直接忽略它们 ——
+    //    它们归菜单管，会在菜单那份清单里出现。
+    val owned = { id: String -> id in editorBarOwnedIds || id in editorGroupIds }
     val onList = (
-        settings.editorBarOrder.filter { expressibleOnBar(it) } +
-            editorBarDefaultIds.filter { expressibleOnBar(it) && it !in settings.editorBarOrder }
+        settings.editorBarOrder.filter { expressibleOnBar(it) && owned(it) } +
+            editorBarDefaultIds.filter {
+                expressibleOnBar(it) && owned(it) && it !in settings.editorBarOrder
+            }
         ).distinct()
     // 分组不受隐藏影响；其余按 hidden 过滤
     val afterHidden = onList.filterNot { it !in editorGroupIds && it in settings.editorBarHidden }
@@ -3144,8 +4639,9 @@ internal fun editorBarVisibleIds(settings: AppSettings): List<String> {
 /**
  * 底栏上「占用了位置」的全部 id：一级按钮 + **分组里那些项**。
  *
- * 「笔记操作」面板与「笔记操作项」列表靠它做互斥 —— 放进「插入」「导出」的操作
- * 也算已经在底栏上了（在那颗分组按钮的小菜单里）。
+ * ⚠️ 2026-12-24 起它**只描述底栏自己**，不再参与「笔记操作项」的互斥
+ *    （用户：「底栏和右上角这个彻底分开」）。
+ *    保留它是因为「底栏按钮」那份配置列表还要用它判断某个分组项当前在不在底栏上。
  */
 internal fun editorBarItemsOnBar(settings: AppSettings): List<String> =
     editorBarVisibleIds(settings).flatMap { id ->
@@ -3161,6 +4657,9 @@ internal fun editorBarItemsOnBar(settings: AppSettings): List<String> =
  */
 internal fun editorActionLabel(id: String): String = when (id) {
     "star" -> "加入收藏"
+    // 格式美化两项（2026-12-22 抄自椒盐笔记）：设置列表里也显示成中文，别露出 id
+    "tidyBlank" -> "消除空行"
+    "keepOneBlank" -> "留一个空行"
     "table" -> "插入表格"
     "draw" -> "手绘涂鸦"
     "record" -> "录音"
@@ -3169,6 +4668,8 @@ internal fun editorActionLabel(id: String): String = when (id) {
     "history" -> "版本历史"
     "pdf" -> "导出为 PDF"
     "html" -> "导出为 HTML"
+    "snapshot" -> "导出为长图"
+    "txt" -> "导出为纯文本"
     "duplicate" -> "复制笔记"
     "delete" -> "删除笔记"
     "todo" -> "转待办清单"
@@ -3179,7 +4680,47 @@ internal fun editorActionLabel(id: String): String = when (id) {
     "style" -> "样式"
     "pin" -> "置顶"
     "image" -> "图片"
+    "outline" -> "大纲"
     else -> id
+}
+
+/**
+ * **底栏那排用的短标签**（图标下面那行小字）。
+ *
+ * 为什么单独一份（2026-12-21 用户截图「像这样大字体的怎么办」）：
+ * 底栏是「图标 + 一两个字」的形态，可用宽度约 334dp、五颗一起排。
+ * 而 [editorActionLabel] 是给菜单用的长文案（「拍照插入图片」「导出为 PDF」7 个字），
+ * 摆到底栏会被撑爆 —— 实测字体放大后整条胶囊占满屏宽（319dp / 上限 334dp），
+ * 再长一点就直接溢出。
+ *
+ * 所以底栏一律用这里的短标签（最多两个字），菜单仍用长文案（那里宽度够、也要说清楚）。
+ */
+internal fun editorBarLabel(id: String): String = when (id) {
+    "star" -> "收藏"
+    "table" -> "表格"
+    "draw" -> "涂鸦"
+    "record" -> "录音"
+    "camera" -> "拍照"
+    "find" -> "查找"
+    "history" -> "历史"
+    "pdf" -> "PDF"
+    "html" -> "HTML"
+    "snapshot" -> "长图"
+    "txt" -> "文本"
+    "tidyBlank" -> "去空行"
+    "keepOneBlank" -> "留空行"
+    "duplicate" -> "复制"
+    "delete" -> "删除"
+    "todo" -> "待办"
+    "reminder" -> "提醒"
+    "calendar" -> "日历"
+    "folder" -> "移动"
+    "tag" -> "标签"
+    "style" -> "样式"
+    "pin" -> "置顶"
+    "image" -> "图片"
+    "outline" -> "大纲"
+    else -> groupLabel(id)
 }
 
 /** 配置列表里用的静态图标（与 [editorActionLabel] 配套）。 */
@@ -3191,7 +4732,9 @@ internal fun editorActionIcon(id: String): ImageVector = when (id) {
     "camera" -> MiuixIcons.Symbol.Photos.toImageVector()
     "find" -> MiuixIcons.Symbol.Search.toImageVector()
     "history" -> MiuixIcons.Symbol.Undo.toImageVector()
-    "pdf", "html" -> MiuixIcons.Symbol.Download.toImageVector()
+    "pdf", "html", "snapshot", "txt" -> MiuixIcons.Symbol.Download.toImageVector()
+    // 这两项以前漏了 → 设置列表里会退化成「三个点」（2026-12-22 补）
+    "tidyBlank", "keepOneBlank" -> MiuixIcons.Symbol.ListView.toImageVector()
     "duplicate" -> MiuixIcons.Symbol.Copy.toImageVector()
     "delete" -> MiuixIcons.Symbol.Delete.toImageVector()
     "todo" -> MiuixIcons.Symbol.Tasks.toImageVector()
@@ -3202,6 +4745,7 @@ internal fun editorActionIcon(id: String): ImageVector = when (id) {
     "style" -> MiuixIcons.Symbol.EditSubtitle.toImageVector()
     "pin" -> MiuixIcons.Symbol.Pin.toImageVector()
     "image" -> MiuixIcons.Symbol.Photos.toImageVector()
+    "outline" -> MiuixIcons.Symbol.CollapseList.toImageVector()
     else -> MiuixIcons.Symbol.More.toImageVector()
 }
 
@@ -3212,7 +4756,8 @@ internal fun editorActionIcon(id: String): ImageVector = when (id) {
  */
 internal fun editorBarManageOrder(settings: AppSettings): List<String> {
     val chosen = editorBarChosen(settings)
-    val candidates = editorActionIds.filter { groupOf(it) == null } + editorGroupIds
+    // 候选 = **归底栏的项** + 两个分组（分组里的项不单独列，它们跟着分组走）
+    val candidates = editorBarOwnedIds + editorGroupIds
     return chosen.filter { it in candidates } + candidates.filter { it !in chosen }
 }
 
@@ -3276,21 +4821,25 @@ internal fun noteMenuToggle(settings: AppSettings, id: String): AppSettings {
 /**
  * 「笔记操作项」管理列表里显示哪些行。
  *
- * **只显示「笔记操作」面板里可能出现的那几项** ——
- *   · 已经合进「插入」「导出」两个分组的操作（表格 / 图片 / 拍照 / 录音 / PDF / HTML / 复制笔记）
- *     不在这里单独占行（它们在底栏那颗分组按钮的小菜单里，面板里也不会出现）；
- *   · 正摆在底栏上的单独特配置（样式 / 置顶 / 标签…）同样不列（它们在底栏，不在面板）。
- * 想把这些挪进面板，就去「底栏按钮」里把它们关掉（那边是全集）。
- * 这样两边看到的东西一致，不会出现「开关开着、实际却不显示」的迷惑行。
+ * **这份列表只管菜单自己**（2026-12-24 用户：「底栏和右上角这个彻底分开」）——
+ * 不再把「已经摆在底栏上的项」从这里排除掉。原先那套互斥虽然让「同一个操作只在一处」，
+ * 但也让两份配置互相牵制：底栏一关，项就自动落到菜单里；菜单里又永远看不到底栏上的项，
+ * 用户根本分不清哪一项归谁管。
+ *
+ * 现在：**菜单的清单就是菜单的清单**（列表里看到什么，菜单里就出现什么），
+ * 底栏那边同理。两边各配各的，同一个操作可以两边都有（想不想由用户自己摆）。
+ * ⚠️ 代价是「底栏关掉某项」之后它**不会**自动回到菜单里 —— 这正是「分开」的含义。
  */
 internal fun noteMenuManageOrder(settings: AppSettings): List<String> =
     noteMenuFullOrder(settings)
-        .filterNot { it in editorBarItemsOnBar(settings) }
+        // 只列**归菜单**的项：归底栏的（样式/置顶/收藏/待办）与分组里的项都不在这儿出现 ——
+        // 后者跟着「插入」「导出」两颗分组走，它们在底栏上（2026-12-24 用户：「一个操作永远只在一处」）。
+        .filter { it in noteMenuOwnedIds() }
         .filter { it != "history" || settings.revisionEnabled }
 
 /** 面板拖动排序（记得把登记表里还漏的补在末尾，别拖一次就丢项）。 */
 internal fun noteMenuMove(settings: AppSettings, id: String, delta: Int): AppSettings {
-    // ⚠️ 这里算的是**列表里看得见的那几行**（noteMenuManageOrder 会滤掉已经摆在底栏上的项），
+    // ⚠️ 这里算的是**列表里看得见的那几行**（就是 noteMenuManageOrder 自己那份），
     // 而且隐藏的沉在下面那排 —— 所以：
     //  1. 用 moveWithinGroup 只跟同组邻居换位，拖动不会跨过那排隐藏项；
     //  2. 写回时用 applyOrderSubset 把新顺序套回它们在完整顺序里占的那几个位置，
@@ -3302,33 +4851,115 @@ internal fun noteMenuMove(settings: AppSettings, id: String, delta: Int): AppSet
 }
 
 
+
 // —— 划词浮层的按钮 ——
 // 主排：图标 + 小字（和一加那排一个用法）
 // internal：设置页的「划词浮层按钮」也要用同一份名单来渲染开关列表
 internal val selectionBarIds =
     listOf("copy", "cut", "paste", "selectAll", "format", "excerpt", "todo", "speak", "share", "delete")
 
-/** 划词菜单（竖向卡片）的宽度：对照小米那张，约 136dp。 */
-private val SELECTION_MENU_W = 136.dp
+/**
+ * 划词浮层：**横排图标条的固定高度**（对照小米笔记那条：图标 20dp + 小字，一格 52dp 高）。
+ *
+ * 2026-12-21 改口径：原来是**竖排文字卡片**（宽 136dp、字 16sp、行距 50dp 一级、还要竖滚），
+ * 实测（录屏逐帧量）丑得明显：字几乎顶满卡片、行与行隔着一大截、卡片高到出现滚动条。
+ * 现在照小米的做法改成**横排**：图标在上、10sp 小字在下，一格 52dp，超宽横向滑。
+ */
+private val SELECTION_MENU_H = 50.dp
 
-/** 划词菜单的最大高度：超过就在卡片内部竖着滚（不把整张菜单撑出屏）。 */
-private val SELECTION_MENU_MAX_H = 300.dp
+/** 横排条里**每一格的宽度**（图标 + 小字，等宽排开才整齐）。 */
+/**
+ * 划词浮层里**每一格的宽度**。
+ *
+ * 2026-12-22 用户：「这横条是不是有点宽了，感觉快和底栏一样宽了」——
+ * 原来是 48dp，主排 6 格（5 项 + 更多）= 6×48 + 缝 2×5 + 内距 12 = **310dp**，
+ * 比底栏（288dp）还宽。现在收到 **42dp**：6×42 + 内距 8 = **260dp**，明显比底栏窄。
+ * 42dp 仍放得下「复制 / 全选」这类两字标签（10sp）。
+ */
+private val SELECTION_ITEM_W = 40.dp
+
+/**
+ * 划词浮层**一次露出几格**，其余靠横滑（2026-12-22 用户：
+ * 「只显示六个，剩下的像这个底栏一样靠滑动显示」）。
+ *
+ * 6 的来历：主排就是「5 项 + 更多」= 6 格，两排宽度自然对齐、看不出谁宽谁窄。
+ * 之前格式排放到「屏宽 − 24dp」，9 格全挤在一屏里，看着像被压扁 —— 现在收成 248dp。
+ */
+private const val SELECTION_MENU_VISIBLE_ITEMS = 6
+
+/**
+ * 划词浮层主排**最多显示几项**，其余收进末尾那颗「更多 ⋮」（2026-12-21 用户：
+ * 「太长了，只显示五个，剩下的像小米这往」；小米那条是 4 项 + ⋮）。
+ *
+ * 上限的来历（2026-12-22 复核：格宽已收到 40dp）：
+ * 6 格 = 6×40 + 内距 8 = **248dp**，比底栏（288dp）窄一截，也不会顶出屏幕。
+ */
+private const val SELECTION_BAR_MAIN_MAX = 5
 
 // 「格式」排：纯文字（正文是纯文本，格式就是往文字里写 Markdown 标记）
 /** 「段落样式」各档在面板里**预览用的字号**（对照 memo-notes：档位越高字越大）。 */
-private val paragraphStyleSizes = listOf(15.sp, 22.sp, 18.sp, 15.sp, 14.sp)
+/**
+ * 「段落样式」各档在面板里**预览用的字号**（对照 memo-notes：档位越高字越大）。
+ *
+ * 2026-12-21 收小一轮（15/22/18/15/14 → 14/18/16/13/12）：原来 22sp 的「标题」
+ * 比旁边几只高出一头，整行高低不齐、看着乱（用户：「还是太丑了」）。现在仍能一眼看出档位差，
+ * 但七行整体齐整、卡片也矮了。
+ */
+// （段落样式的「按档位放大字号」预览已下线：用户要求「所有按钮一样大」，
+//   现在统一 15sp —— 当年那组字号常量也就没用了。）
 
-/** 「样式」面板里行与行之间的细分隔线。 */
+/**
+ * 「样式」面板里的**组标题**：点一下展开 / 收起这一组。
+ *
+ * 2026-12-21 用户：「按组队折叠，横线去掉」—— 7 行折成两组，组与组之间不再用横线，
+ * 靠这条标题行 + 一段组间距分段（横线在这么矮的行高里会把整块卡切得很碎）。
+ *
+ * 标题字色用 onSurface（比下面的选项标题重一档），一眼看出「这是组、那是项」；
+ * 右侧箭头指示可展开 / 可收起。
+ */
 @Composable
-private fun StyleRowDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(
-            start = com.xunji.note.ui.components.CardMetrics.InnerPaddingHorizontal,
-            end = 4.dp,
-        ),
-        thickness = 1.dp,
-        color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-    )
+fun StyleGroupHeader(
+    title: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    val haptics = LocalXunjiHaptics.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = com.xunji.note.ui.components.CardMetrics.InnerPaddingHorizontal,
+                end = com.xunji.note.ui.components.CardMetrics.InnerPaddingHorizontal,
+                top = 10.dp,
+                bottom = 2.dp,
+            )
+            .clip(RoundedCornerShape(10.dp))
+            .clickable {
+                haptics.tap()
+                onToggle()
+            },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MiuixTheme.textStyles.footnote1,
+            fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            softWrap = false,
+        )
+        Icon(
+            imageVector = if (expanded) {
+                MiuixIcons.Symbol.ExpandLess.toImageVector()
+            } else {
+                MiuixIcons.Symbol.ExpandMore1.toImageVector()
+            },
+            contentDescription = if (expanded) "收起" else "展开",
+            modifier = Modifier.size(16.dp),
+            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+    }
 }
 
 /** 「段落样式」5 档（对照 memo-notes：标题 / 小标题 / 副标题 / 正文 / 等宽）。 */
@@ -3341,19 +4972,108 @@ private val charFormatLabels = listOf("加粗", "斜体", "下划线", "删除�
 private val listIndentLabels = listOf("无序", "有序", "待办", "引用", "减缩进", "加缩进")
 
 private val formatBarIds = listOf(
-    // 对齐小米笔记的 editor_action_*（它 30 项，我们把能在纯文本里干净表达的都做上）
-    // 「返回」不在这里 —— 它固定在浮层左端、不参与滚动（见渲染处）
-    "heading", "bold", "italic", "underline", "strike", "highlight", "code",
-    "list", "ordered", "checkbox", "quote", "moreFormat",
+    // 2026-12-22 用户给了小米笔记那张「格式」条：**就这六颗**
+    // B（加粗） I（斜体） U̲（下划线） S̶（删除线） A̲（高亮） ｜ 🧽（清除格式）
+    // —— 原来那 12 项（标题/代码/列表/有序/勾选/引用/更多…）整排换掉。
+    "bold", "italic", "underline", "strike", "highlight",
+    // 2026-12-22 补齐（对照小米那条横滑后的样子：H1 ｜ H2 H3 ≡ ❝）
+    "h1", "h2", "h3", "list", "quote",
+    "clearFormat",
 )
 
-/** 「更多」二级排：用得少的那几项（方案A：主排从 15 项收到 11 项，常用的一眼都在）。 */
-private val formatMoreBarIds = listOf("hr", "link", "indent", "outdent", "moreBack")
+/** 「更多」二级排：**已随本次改版取消**（格式排不再有二级页）。 */
+private val formatMoreBarIds = emptyList<String>()
 
 /** 划词浮层按钮的完整顺序：设置里记过的在前，没记过的补末尾（和底栏标签同一套口径）。 */
 internal fun selectionBarFullOrder(settings: AppSettings): List<String> =
     settings.selectionBarOrder.filter { it in selectionBarIds } +
         selectionBarIds.filter { it !in settings.selectionBarOrder }
+
+@Composable
+/**
+ * 「格式」排那五颗的**字形**（对照小米笔记那条：B / I / U̲ / S̶ / A̲）。
+ * 返回 null 表示「不是字形项」（主排那些复制/剪切…仍然走图标+文字）。
+ */
+private fun formatGlyphOf(id: String): String? = when (id) {
+    "bold" -> "B"
+    "italic" -> "I"
+    "underline" -> "U"
+    "strike" -> "S"
+    "highlight" -> "A"
+    // 标题级别：照小米那样用 H1 / H2 / H3 的字样
+    "h1" -> "H1"
+    "h2" -> "H2"
+    "h3" -> "H3"
+    else -> null
+}
+
+/** 字形/橡皮那一格：**只画图形，不画小字**（小米的格式条没有文字）。 */
+@Composable
+private fun FormatGlyphItem(
+    id: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    val haptics = LocalXunjiHaptics.current
+    Column(
+        modifier = Modifier
+            .width(SELECTION_ITEM_W)
+            .height(SELECTION_MENU_H - 8.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable {
+                haptics.tap()
+                onClick()
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        if (id == "clearFormat" || id == "list") {
+            // 清除格式：画板那颗**橡皮**（照小米笔记图标描的）；列表：现成的列表图标
+            Icon(
+                imageVector = if (id == "clearFormat") {
+                    DoodleStrokeEraserIcon
+                } else {
+                    MiuixIcons.Symbol.ListView.toImageVector()
+                },
+                contentDescription = if (id == "clearFormat") "清除格式" else "列表",
+                modifier = Modifier.size(16.dp),
+                tint = tint,
+            )
+        } else if (id == "quote") {
+            // 引用：用引号字形（图标库里没有引号）
+            Text(
+                text = "\u275D",
+                fontSize = 20.sp,
+                color = tint,
+            )
+        } else {
+            Text(
+                text = formatGlyphOf(id).orEmpty(),
+                // H1/H2/H3 是两个字符，字号收一档才放得进 42dp 的格子
+                fontSize = if (id.startsWith("h")) 14.sp else 18.sp,
+                fontWeight = if (id == "bold") FontWeight.Bold else FontWeight.Normal,
+                fontStyle = if (id == "italic") FontStyle.Italic else FontStyle.Normal,
+                textDecoration = when (id) {
+                    "underline" -> TextDecoration.Underline
+                    "strike" -> TextDecoration.LineThrough
+                    else -> null
+                },
+                color = tint,
+            )
+            // 高亮那颗：字下面压一条主题色横杠（小米那个「A̲」）
+            if (id == "highlight") {
+                Spacer(Modifier.height(1.dp))
+                Box(
+                    modifier = Modifier
+                        .width(15.dp)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(1.5.dp))
+                        .background(MiuixTheme.colorScheme.primary),
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun SelectionMenuItem(
@@ -3366,33 +5086,51 @@ private fun SelectionMenuItem(
     // 删除那一项用警示色，别跟旁边几项长得一样
     val tint =
         if (id == "delete") MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurface
-    Row(
+    // 一格 = 图标在上、小字在下（对照小米笔记那条工具栏；也和我们新的编辑器底栏同一套）。
+    // 2026-12-21 从「竖排纯文字大行」改成这个：原来一行 16sp 字 + 13dp 上下内距 ≈ 50dp 高，
+    // 一排 6 项就要竖滚、卡片还拖着一条滚动条。
+    Column(
         modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .width(SELECTION_ITEM_W)
+            .height(SELECTION_MENU_H - 8.dp)
+            .clip(RoundedCornerShape(14.dp))
             .clickable {
                 haptics.tap()
                 onClick()
-            }
-            .padding(horizontal = 18.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        // 「返回」用一条 ←（对照小米那张卡片最上面那行就是 ←）；
-        // 其余各项**纯文字、无图标** —— 小米就是这样。
-        if (id == "back") {
+        // ⚠️ **有图标才画图标**（2026-12-21 用户：「我说的是三个点的问题」）：
+        //    这里原来对「没有图标的项」回退成 `Symbol.More`，于是
+        //    「标题 / 加粗 / 斜体 / 下划线 / 删除线」每一项都显示成**三个点**（截图里那一排）。
+        //    这些项本来就没有对应形状的图标（图标库里也没有 Bold / Italic / 代码 / 引用 / 有序），
+        //    所以：**有图标就图标+文字，没有就只显示文字**，不再拿三个点凑数。
+        val itemIcon = if (id == "back") {
+            MiuixIcons.Symbol.Back.toImageVector()
+        } else {
+            selectionBarIcon(id, speaking)
+        }
+        if (itemIcon != null) {
             Icon(
-                imageVector = MiuixIcons.Symbol.Back.toImageVector(),
-                contentDescription = "返回",
-                modifier = Modifier.size(18.dp),
+                imageVector = itemIcon,
+                contentDescription = if (id == "back") "返回" else selectionBarLabel(id),
+                // 图标 20 → **16dp**：浮层整体比底栏大一圈，图标也是原因之一
+                modifier = Modifier.size(16.dp),
                 tint = tint,
             )
-        } else {
+            Spacer(Modifier.height(2.dp))
+        }
+        // 小字受「划词浮层的文字」那一处管：藏了就只剩图标（格子宽度不变，点击目标不动）
+        if (!LocalSmallTextPolicy.current.hides(SMALL_TEXT_BAR_SELECTION)) {
             Text(
-                text = selectionBarLabel(id),
-                style = MiuixTheme.textStyles.main.copy(fontSize = 16.sp),
-                color = tint,
+                text = if (id == "back") "返回" else selectionBarLabel(id),
+                style = MiuixTheme.textStyles.footnote2.copy(fontSize = 9.sp),
+                // 图标近黑、文字略淡一档（和编辑器底栏同一套层次）
+                color = tint.copy(alpha = 0.85f),
                 maxLines = 1,
                 softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -3409,6 +5147,8 @@ internal fun selectionBarLabel(id: String): String = when (id) {
     "speak" -> "朗读"
     "share" -> "分享"
     "delete" -> "删除"
+    // 末尾那颗「更多 ⋮」（只出现在浮层主排，不进设置页的配置列表）
+    "moreSel" -> "更多"
     "heading" -> "标题"
     "bold" -> "加粗"
     "italic" -> "斜体"
@@ -3442,6 +5182,8 @@ internal fun selectionBarIcon(id: String, speaking: Boolean): ImageVector? = whe
     "speak" -> if (speaking) MiuixIcons.Symbol.Pause.toImageVector() else MiuixIcons.Symbol.Read.toImageVector()
     "share" -> MiuixIcons.Symbol.Share.toImageVector()
     "delete" -> MiuixIcons.Symbol.Delete.toImageVector()
+    // 2026-12-22 用户改口：「更多改为三点」→ 恢复 ⋮ 图标
+    "moreSel" -> MiuixIcons.Symbol.More.toImageVector()
     // 「返回」只留文字：那一排其它项也都是纯文字，多一个 ✕ 图标反而显得突兀
     "moreFormat" -> MiuixIcons.Symbol.More.toImageVector()
     "back" -> null
@@ -3550,6 +5292,14 @@ private class MatchHighlightTransformation(
      * 所以 [OffsetMapping.Identity] 依旧成立 —— 光标 / 选区 / 查找 / 点表格都不用做偏移映射。
      */
     private val tableMarks: Set<Int> = emptySet(),
+    /**
+     * 分隔行（`| --- |`）的字符范围：给它套一个**极小的字号/行高**，把这行的行高压扁。
+     *
+     * 为什么（2026-12-22 用户：「下面两个加起来才和灰的一样高度」）：
+     * Markdown 表格的 `| --- |` 是**单独一行**，正常行高会让它占掉一整行；
+     * 而它在我们这里只是「表头的下边线」，压扁之后表头灰底就是**一行高**。
+     */
+    private val tableDividerRanges: List<IntRange> = emptyList(),
 ) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         if (ranges.isEmpty() && linkRanges.isEmpty() && !markdown && tableMarks.isEmpty()) {
@@ -3603,109 +5353,170 @@ private class MatchHighlightTransformation(
                 )
             }
         }
+        // ⚠️ 分隔行压扁放在**最后**（后加的样式不会被前面覆盖）——实测：
+        //    `| --- |` 那一行在正文里占 **144px**，而数据行只有 67px，
+        //    于是表头下面空出一整块（用户 2026-12-22：「不行」）。
+        //    之前压在 applyMarkdownStyles 之前，它会再给整行表格补
+        //    `fontFamily = Monospace`，把字号/行高顶回大值。
+        //    两件套：SpanStyle 缩字号；ParagraphStyle 定行高 ——
+        //    **只有段落级样式才有 lineHeight**（SpanStyle 没有这个参数）。
+        tableDividerRanges.forEach { r ->
+            val end = (r.last + 1).coerceAtMost(text.length)
+            if (r.first in 0 until end) {
+                builder.addStyle(SpanStyle(fontSize = 1.sp), r.first, end)
+                builder.addStyle(
+                    ParagraphStyle(
+                        lineHeight = 1.sp,
+                        lineHeightStyle = LineHeightStyle(
+                            alignment = LineHeightStyle.Alignment.Center,
+                            trim = LineHeightStyle.Trim.Both,
+                        ),
+                        textAlign = TextAlign.Start,
+                    ),
+                    r.first,
+                    end,
+                )
+            }
+        }
         return TransformedText(builder.toAnnotatedString(), OffsetMapping.Identity)
     }
 }
 
 /**
- * 把正文里的表格画成「一张真表格」的观感：表头灰底 + 网格线。
+ * **把正文里那张表整块画出来**（表头灰底 + 等分格线 + 单元格文字）。
  *
- * 坐标全部取自 [layout]（正文那次文本布局的结果），所以**永远和文字严格对齐** ——
- * 中文在等宽字体里会走 fallback，自己按字号算字宽必错，这里不自己算。
+ * 为什么不再靠「空格补宽 + 按文字坐标画线」（2026-12-22 定案）：
+ *  那条路要求「每个字符都等宽」，但实测 CJK 内容并非整数倍的空格宽，
+ *  于是「内容 + 补白」永远凑不到同一个列宽 ⇒ 表头行与数据行的格线错开，
+ *  看着像多出一列（用户：「都变四列了」）。参考仓库（memo-notes 的
+ *  `TableAttachmentSpan`）根本不这么干 —— 它的表格是**代码画**的：
+ *  列宽 = 内容宽 ÷ 列数，与字体度量无关。
  *
- * 局限（这套方案的天花板，先写下来免得以后误判）：
- * 列宽由每行文字长度决定，所以各行的竖线位置**可能不齐**。这是「表格 = 正文 Markdown 文本」
- * 的固有结果。要做到参考实现（memo-notes）那种铁板一块的规整网格，得把表格从文本流里
- * 拿出来当 ReplacementSpan 自绘 —— 代价是光标连贯性、选区、查找、撤销全都要重做，
- * 对一个「一个 BasicTextField 装全文」的纯文本编辑器来说不划算。
+ * 这里照同一套做法：列边界**等分**，单元格文字单独量、按列对齐画上去。
+ * 原始文字已在 [MatchHighlightTransformation] 里整行换成等长空格（不可见），
+ * 所以这里画的就是正文里那张表的样子。
  */
-private fun DrawScope.drawTableGrid(
+private fun DrawScope.drawTableBody(
     blocks: List<List<TableRowSpan>>,
     layout: TextLayoutResult?,
+    text: String,
+    measurer: TextMeasurer,
+    cellStyle: TextStyle,
     headerFill: Color,
     lineColor: Color,
+    textColor: Color,
     strokePx: Float,
+    padPx: Float,
 ) {
     if (layout == null || blocks.isEmpty()) return
-    val textLen = layout.layoutInput.text.length
-    fun yTop(span: TableRowSpan): Float =
-        layout.getLineTop(layout.getLineForOffset(span.start.coerceIn(0, textLen)))
-    fun yBottom(span: TableRowSpan): Float =
-        layout.getLineBottom(layout.getLineForOffset(span.start.coerceIn(0, textLen)))
-    fun xOf(offset: Int): Float =
-        layout.getBoundingBox(offset.coerceIn(0, textLen)).left
+    val len = layout.layoutInput.text.length
+    // ⚠️ 表宽直接用 **Canvas 自己的宽度**（＝正文内容区的真实可用宽），
+    //    比 layoutWidthPx / size.width 都准：Canvas 就是照着内容区铺满的。
+    val availPx = size.width
+    if (availPx <= 0f) return
+    val rowStyle = cellStyle.copy(color = textColor)
+
+    fun yTop(sp: TableRowSpan): Float =
+        layout.getLineTop(layout.getLineForOffset(sp.start.coerceIn(0, len)))
+    fun yBottom(sp: TableRowSpan): Float =
+        layout.getLineBottom(layout.getLineForOffset(sp.start.coerceIn(0, len)))
 
     blocks.forEach { block ->
         if (block.isEmpty()) return@forEach
-        // ⚠️ 这里取到的是**竖线条数**，不是列数：N 列有 N+1 条竖线。
-        // 之前直接把它当列数用，于是 colW = 宽/条数 偏小、循环也只画到第「条数」条线 ——
-        // 结果**右边界那条线漏画**、而且各列看起来不均（实测灰底伸到 790px、竖线只到 760px）。
-        val pipes = block.maxOfOrNull { it.pipes.size } ?: 0
+        val head = block.first()
+        // 数据行 = 除表头与分隔行之外的行；分隔行不画，它的行高被下面均分掉
+        val dataRows = block.filterIndexed { i, sp -> i != 0 && !sp.isDivider }
+        val headTop = yTopOf(layout, len, head.start)
+        val last = dataRows.lastOrNull() ?: head
+        val regionBottom = yBottomOf(layout, len, last.start)
+        val rowCount = 1 + dataRows.size
+        val rowH = (regionBottom - headTop) / rowCount
+        if (rowCount <= 0 || rowH <= 0f) return@forEach
+
+        val pipes = head.pipes.size
         val cols = (pipes - 1).coerceAtLeast(1)
         if (pipes < 2) return@forEach
 
-        // 折行兜底：表格文字一旦超出屏幕（正文字号调到最大、或单元格里写了很长的内容），
-        // 一行会折成多个视觉行 —— 那时「一行 = 一条横线」的前提就没了，网格必然错位。
-        // 这种情况**不画网格**（退回纯文本观感），而不是画一张错位的图。
-        val wrapped = block.any { span ->
-            val from = span.start.coerceIn(0, textLen)
-            val to = span.end.coerceIn(0, textLen)
-            layout.getLineForOffset(from) != layout.getLineForOffset(to)
+        // 列边界**等分**：与字体无关，所以每一行都落在同一组 x 上
+        val left = 0f
+        val right = left + availPx
+        val colW = (right - left) / cols
+
+        // 各列对齐（取自分隔行；没有分隔行就全左）
+        val divider = block.firstOrNull { it.isDivider }
+        val aligns = if (divider != null) {
+            dividerAligns(text.substring(divider.start, divider.end))
+        } else {
+            emptyList()
         }
-        if (wrapped) return@forEach
 
-        // ⚠️ 关键：**所有行共用同一套列边界**。
-        // 每列取「各行里最靠右」的那条 `|` 位置 —— 取 max 既能让竖线一张到底都对齐，
-        // 又保证线一定落在每行文字的**右侧**（不会从字里穿过去）。
-        //
-        // 为什么不能逐行各画各的（上一版的 bug，用户截图里那一团错位的线）：
-        // 各行的文字长短不同（表头「列1 列2 列3」比数据「1 2 3」长、空行最短），
-        // 竖线位置逐行不同 ⇒ 竖线接不上；而横线是按整块宽度画的 ⇒ 出现悬空的横线。
-        val bounds = FloatArray(pipes) { Float.NEGATIVE_INFINITY }
-        block.forEach { span ->
-            span.pipes.forEachIndexed { i, p ->
-                val x = xOf(p)
-                if (x > bounds[i]) bounds[i] = x
-            }
-        }
-        val left = bounds[0]
-        val right = bounds[pipes - 1]
-        if (!left.isFinite() || !right.isFinite() || right <= left) return@forEach
-
-        val top = yTop(block.first())
-        val bottom = yBottom(block.last())
-
-        // ① 表头灰底：第一行 +（紧跟其后的话）那条分隔行，连成**一整块**。
-        //    分隔行在屏幕上是空白（标记都换成空格了），把它算进表头，观感才像「表头区」。
-        val headLast = if (block.size > 1 && block[1].isDivider) 1 else 0
-        val headBottom = yBottom(block[headLast.coerceAtMost(block.size - 1)])
+        // ① 表头灰底：**只覆盖表头那一行**
         drawRect(
             color = headerFill,
-            topLeft = Offset(left, top),
-            size = Size(right - left, (headBottom - top).coerceAtLeast(0f)),
+            topLeft = Offset(left, headTop),
+            size = Size(right - left, rowH),
         )
 
-        // ② 竖线：整块**通高**（从上到下一条到底）。
-        //    位置**均匀分割**（而不是取各列 `|` 的实测 x）：单元格已经按等宽补齐，
-        //    等宽字体下每列视觉宽度本来就相同 —— 均匀分割比逐字符 measured x 更贴合，
-        //    也不会因为某个字符的边距误差让某一列显得更宽。
-        // 画 cols+1 条（含右边界）：均匀分割，右边界那条就是表格右边线
-        val colW = (right - left) / cols
+        // ② 竖线：整块通高、等分
         for (i in 0..cols) {
             val x = left + colW * i
-            drawLine(lineColor, Offset(x, top), Offset(x, bottom), strokeWidth = strokePx)
+            drawLine(lineColor, Offset(x, headTop), Offset(x, regionBottom), strokeWidth = strokePx)
         }
 
-        // ③ 横线：每行行顶 + 一条底线，横跨整表宽度。
-        //    分隔行那一行的「行顶线」不画 —— 它在表头灰底内部，
-        //    画出来会在灰底中间划一道，把整块表头切成两半。
-        block.forEach { span ->
-            if (span.isDivider && span !== block.first()) return@forEach
-            val y = yTop(span)
+        // ③ 横线：每一条行的上边线都画（最后一条就是整表底线）
+        for (r in 0..rowCount) {
+            val y = headTop + rowH * r
             drawLine(lineColor, Offset(left, y), Offset(right, y), strokeWidth = strokePx)
         }
-        drawLine(lineColor, Offset(left, bottom), Offset(right, bottom), strokeWidth = strokePx)
+
+        // ④ 单元格文字：单独量、按列对齐画
+        val allRows = listOf(head) + dataRows
+        allRows.forEachIndexed { r, sp ->
+            val cells = splitTableCells(text.substring(sp.start, sp.end))
+            val rowTop = headTop + rowH * r
+            for (c in 0 until cols) {
+                val cellContent = cells.getOrNull(c)?.trim().orEmpty()
+                if (cellContent.isEmpty()) continue
+                val m = measurer.measure(
+                    AnnotatedString(cellContent),
+                    style = rowStyle,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                val textW = m.size.width.toFloat()
+                val cellLeft = left + colW * c
+                val x = when (aligns.getOrElse(c) { TableAlign.Left }) {
+                    TableAlign.Left -> cellLeft + padPx
+                    TableAlign.Center -> cellLeft + (colW - textW) / 2f
+                    TableAlign.Right -> cellLeft + colW - padPx - textW
+                }.coerceAtLeast(cellLeft + 2f)
+                // 纵向：文字盒在当前这一格**居中**（行高由上面均分，与文本行高无关）
+                val y = rowTop + ((rowH - m.size.height.toFloat()) / 2f).coerceAtLeast(0f)
+                drawText(
+                    textMeasurer = measurer,
+                    text = cellContent,
+                    topLeft = Offset(x, y),
+                    style = rowStyle,
+                )
+            }
+        }
     }
+}
+
+/** 第 [offset] 个字符所在行的顶部（y，px）。 */
+private fun yTopOf(layout: TextLayoutResult, len: Int, offset: Int): Float =
+    layout.getLineTop(layout.getLineForOffset(offset.coerceIn(0, len)))
+
+/** 第 [offset] 个字符所在行的底部（y，px）。 */
+private fun yBottomOf(layout: TextLayoutResult, len: Int, offset: Int): Float =
+    layout.getLineBottom(layout.getLineForOffset(offset.coerceIn(0, len)))
+
+/** 把一行 Markdown 表格切成单元格（吃掉首尾竖线、还原 `\\|`）。 */
+private fun splitTableCells(line: String): List<String> {
+    var s = line.trim().replace("\\|", "\u0001")
+    if (s.startsWith("|")) s = s.substring(1)
+    if (s.endsWith("|")) s = s.dropLast(1)
+    return s.split('|').map { it.trim().replace('\u0001', '|') }
 }
 
 /**
@@ -3716,9 +5527,17 @@ private fun DrawScope.drawTableGrid(
  */
 private fun httpLinkRanges(text: String): List<IntRange> {
     if (!text.contains("http")) return emptyList()
+    // ⚠️ **必须排掉空白字符（`\s`，Kotlin 源码里写双反斜杠）与尖括号**（2026-12-26 定案，用户报「只点击那一行
+    //    就跳浏览器」的真因）：
+    //    原来的字符集里只列了中文标点与竖线，**没排换行** —— 于是正则从 `https://…`
+    //    一路匹配到**下一个空格为止**，把后面几行（比如紧跟的邮箱、账号）一起吞成
+    //    「一条链接」。表现就是：那几行全被画成蓝色下划线，而且**点其中任何一行**
+    //    都算「点到了链接」→ 直接跳浏览器（顺带把多行文本当成 URL 丢给浏览器）。
+    //    尖括号同理：这条笔记里 URL 写成 `<https://…>`，不排的话尾部的 `>` 会被吞进 URL。
+    //    （导出 HTML 那边（NoteShare）本来就带了 `\s`，只有编辑器这条漏了。）
     // 竖线要排掉：Markdown 表格的单元格里，URL 后面紧跟 `|`，
     // 不排的话会把分隔符也吞进链接（导出 HTML 时那条表格就散了）
-    return Regex("https?://[^ ，。；：！？、（）【】「」《》|]+")
+    return Regex("https?://[^\\s，。；：！？、（）【】「」《》|<>]+")
         .findAll(text)
         .map { it.range }
         .toList()
@@ -3997,7 +5816,7 @@ private fun FindReplaceBar(
             }
         }
         if (expanded) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 findField(
                     value = replaceText,
@@ -4275,3 +6094,364 @@ private fun addPairStyles(
         }
     }
 }
+
+
+/** 从当前布局里量出来的排表真值：空格宽（px）+ 各单元格文本的真实宽（px）。 */
+private class TableRealProbe(val spacePx: Float, val cellWidths: Map<String, Float>)
+
+/**
+ * **从当前布局里量排表真值**（px）。返回 null ＝ 量不到（调用方退回估值兜底）。
+ *
+ *  · **空格宽**：取一段**连续空格**的总宽除以个数 —— 比「相邻两字符差值」稳得多，
+ *    不受字距、连字边界、行尾折行的影响。要求个数 ≥3 且同一视觉行。
+ *  · **单元格宽**：取每个单元格（去掉补白空格后）在布局里的真实 x 区间 ——
+ *    屏幕上真画出来的宽度，与字体、字号、渲染替换全都无关。
+ *
+ * ⚠️ 折行时必须放弃：那说明这一行已经被排得超宽，量的几何不能代表单行宽度，
+ *    交给调用方「退回估值」往前走一步即可。
+ */
+private fun probeTableReal(layout: TextLayoutResult, content: String): TableRealProbe? {
+    val blocks = tableRowSpans(content)
+    if (blocks.isEmpty()) return null
+    val len = layout.layoutInput.text.length
+    val cellWidths = HashMap<String, Float>()
+    var spacePx = 0f
+    fun x(o: Int): Float = layout.getHorizontalPosition(o.coerceIn(0, len), true)
+    fun sameLine(a: Int, b: Int): Boolean =
+        layout.getLineForOffset(a.coerceIn(0, len)) ==
+            layout.getLineForOffset(b.coerceIn(0, len))
+
+    blocks.forEach { block ->
+        block.forEach { row ->
+            // —— 空格宽：这段里最长的一串连续空格 ——
+            var i = row.start
+            while (i < row.end && spacePx <= 0f) {
+                if (content[i] == ' ') {
+                    var j = i
+                    while (j < row.end && content[j] == ' ') j++
+                    if (j - i >= 3 && sameLine(i, j - 1)) {
+                        val w = x(j) - x(i)
+                        if (w > 0f) spacePx = w / (j - i)
+                    }
+                    i = j
+                } else {
+                    i++
+                }
+            }
+            // —— 单元格宽：每个竖线之间、去掉补白后的那段 ——
+            val pipes = row.pipes
+            for ((idx, p) in pipes.withIndex()) {
+                val cs = if (idx == 0) p + 1 else pipes[idx - 1] + 1
+                val ce = p
+                if (cs >= ce) continue
+                val raw = content.substring(cs, ce)
+                val trimmed = raw.trim()
+                if (trimmed.isEmpty()) continue
+                val lead = raw.indexOfFirst { !it.isWhitespace() }
+                if (lead < 0) continue
+                val ts = cs + lead
+                val te = ts + trimmed.length
+                if (!sameLine(ts, te)) continue
+                val w = x(te) - x(ts)
+                if (w > 0f && cellWidths[trimmed] == null) cellWidths[trimmed] = w
+            }
+        }
+    }
+    if (spacePx <= 0.5f) return null
+    return TableRealProbe(spacePx, cellWidths)
+}
+
+/**
+ * 「同一口径」的正文文本：把表格标记（`|`、分隔行的 `-` / `:`）按**等长**换成空格，
+ * 也就是 [MatchHighlightTransformation] 之后的那个样子。
+ *
+ * 为什么需要它：`TextLayoutResult.layoutInput.text` 是**变换后**的文本，
+ * 直接拿它和原始 content 比会永远不相等 —— 这一条曾让「量真值」和「校准」
+ * 两条 effect 全程空转（2026-12-22 真机诊断定案）。比对必须用这里的结果。
+ */
+private fun layoutTextOf(content: String, marks: Set<Int>): String {
+    if (marks.isEmpty()) return content
+    val sb = StringBuilder(content.length)
+    content.forEachIndexed { i, c -> sb.append(if (i in marks) ' ' else c) }
+    return sb.toString()
+}
+
+/**
+ * 取文本布局的**可用宽**（约束宽，px）。
+ *
+ * 为什么不用 `TextLayoutResult.size.width`：那是**最宽那一行**的宽度 ——
+ * 表格往往就是最宽的那一行，于是「目标宽」会等于「当前宽」，表格永远长不大。
+ * 约束宽来自 LayoutInput，是布局引擎拿到的客观上界（＝输入框宽）。
+ * 取不到（无布局 / 无界约束）时返回 null，由调用方退回按屏宽算的值。
+ */
+private fun layoutWidthPx(layout: TextLayoutResult?): Float? {
+    val c = layout?.layoutInput?.constraints ?: return null
+    val w = c.maxWidth
+    if (w <= 0 || w >= 1_000_000) return null
+    return w.toFloat()
+}
+
+/**
+ * 排一张表要用的东西：正文可用宽（px）、像素量尺、以及「表格标记是否被隐藏」的口径。
+ * 三者任一变了就重排一次正文表格（见 EditorScreen 里那条 effect）。
+ */
+/**
+ * **临时诊断（2026-12-22）**：把排表的全部数值拍成一段文本 ——
+ * 可用宽（约束宽 / 布局宽 / 兜底）、空格宽、竖线宽、量尺 k、校准轮次、
+ * 第一张表第一行的：单位数、实测渲染宽、是否折行、以及**每条视觉行的几何**。
+ * 目的：内部 log.txt 读不到时，直接从 Download/xunji-table/ 读真相，别再靠画面猜。
+ */
+private fun tableDiag(
+    layout: TextLayoutResult?,
+    content: String,
+    availPx: Float,
+    spacePx: Float,
+    pipePx: Float,
+    scale: Float,
+    marksHidden: Boolean,
+    note: Note,
+    stage: String,
+): String {
+    val sb = StringBuilder()
+    sb.append("=== 寻记 · 排表诊断 [$stage] ===\n")
+    sb.append("笔记: ${note.title.ifBlank { "(无标题)" }} / bodySizeIndex=${note.bodySizeIndex}")
+    sb.append(" / fontIndex=${note.fontIndex} / align=${note.alignIndex}\n")
+    sb.append("标记隐藏(渲染层生效)=$marksHidden  量尺倍率(仅兜底)=$scale\n")
+    sb.append("空格宽(量尺用)=${spacePx}px  竖线宽=${pipePx}px  目标宽=${availPx}px\n")
+    sb.append("布局: size.width=${layout?.size?.width}  constraints.maxWidth=")
+    sb.append("${layout?.layoutInput?.constraints?.maxWidth}\n")
+    val spans = tableRowSpans(content)
+    sb.append("正文表格块数=${spans.size}\n")
+    spans.take(2).forEachIndexed { bi, block ->
+        sb.append("-- 第${bi + 1}块: 行数=${block.size}\n")
+        block.take(8).forEachIndexed { ri, sp ->
+            val line = content.substring(sp.start, sp.end)
+            val cells = line.trim().trim('|').split('|')
+            val spaceCounts = cells.joinToString(",") { c -> "${c.length - c.trim().length}" }
+            val units = unitsOf(line)
+            sb.append("   行$ri 字符数=${line.length} 单位数=$units 各格空格=[$spaceCounts]")
+            if (sp.isDivider) sb.append(" (分隔行)")
+            sb.append("\n")
+            if (layout != null) {
+                val len = layout.layoutInput.text.length
+                val f = layout.getLineForOffset(sp.start.coerceIn(0, len))
+                val l = layout.getLineForOffset((sp.end - 1).coerceIn(0, len))
+                sb.append("   行$ri 视觉行 $f..$l ｜ ")
+                for (li in f..minOf(l, f + 3)) {
+                    sb.append("[行$li left=${layout.getLineLeft(li)} right=${layout.getLineRight(li)}] ")
+                }
+                sb.append("\n")
+            }
+        }
+    }
+    return sb.toString()
+}
+
+private class TablePxScope(
+    val totalPx: Float,
+    val metrics: TablePxMetrics,
+    val marksHidden: Boolean,
+)
+
+/**
+ * **自动首行缩进**（2026-12-22 抄自椒盐笔记）：刚敲下回车、且上一段非空时，
+ * 在新行行首补两个全角空格（中文写作的「空两格」）。
+ *
+ * 为什么写得这么克制（只在下面四个条件**全部**满足时才动手）：
+ *  `onValueChange` 每次按键都会跑，而输入法组词、粘贴、撤销都要经过它 ——
+ *  只要条件放宽一点，就会出现「打拼音时被插空格」「粘贴被缩进」这类恼人行为。
+ *  · 长度只 +1 且新增的那个字符是 `\n`  ⇒ 确实是「回车」而不是粘贴/组词；
+ *  · 光标落在新换行之后（行首）；
+ *  · 上一段非空 ⇒ 连续回车时不会再补一串空格；
+ *  · 上一行不是表格行（`|` 开头）⇒ 缩进会破坏 Markdown 表格。
+ */
+private fun autoIndentAfterNewline(old: TextFieldValue, new: TextFieldValue): TextFieldValue {
+    val o = old.text
+    val n = new.text
+    if (n.length != o.length + 1) return new
+    val caret = new.selection.start
+    if (caret != new.selection.end) return new            // 选中状态不动
+    if (caret <= 0 || caret > n.length) return new
+    if (n[caret - 1] != '\n') return new                  // 新增的不是换行
+    // 上一段（新换行之前的那一行）非空？
+    val prevStart = o.lastIndexOf('\n', caret - 2).let { if (it < 0) 0 else it + 1 }
+    val prevLine = o.substring(prevStart, (caret - 1).coerceAtLeast(prevStart))
+    if (prevLine.isBlank()) return new
+    if (prevLine.trimStart().startsWith("|")) return new   // 表格行不缩进
+    val indent = "\u3000\u3000"                            // 两个全角空格
+    val text = n.substring(0, caret) + indent + n.substring(caret)
+    return TextFieldValue(text, TextRange(caret + indent.length))
+}
+
+/** 快捷输入栏里成对的符号（再点一次取消包裹）；单字符符号返回 null。 */
+private fun quickPairOf(sym: String): String? = when (sym) {
+    "*" -> "**"
+    "~" -> "~~"
+    "=" -> "=="
+    "`" -> "`"
+    else -> null
+}
+
+/** 快捷输入栏的符号表（照椒盐笔记那排取常用的一套）。 */
+internal val quickBarSymbols = listOf(
+    "#", "-", "*", "~", "=", "`", ">", "|", "/", "\u005C",
+    "[", "]", "(", ")", "{", "}", "_", "+", "^", "&",
+    ":", ";", "%", "'", "?", "<", "@", "$", ".",
+)
+
+/** 快捷输入栏左边那两颗（光标微移）。 */
+@Composable
+private fun QuickBarIcon(
+    label: String,
+    mirrored: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        val base = Modifier.size(18.dp).then(
+            if (mirrored) Modifier.graphicsLayer { scaleX = -1f } else Modifier,
+        )
+        Icon(
+            imageVector = MiuixIcons.Symbol.ChevronForward.toImageVector(),
+            contentDescription = label,
+            modifier = base,
+            tint = MiuixTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/**
+ * 提醒的「重复方式」选择器：一排胶囊（观感同 [TagChip] 的选中态）。
+ *
+ * 为什么用**横向可滚**的一排：五个选项（不重复 / 每天 / 每周 / 每月 / 每年）摆在一行里，
+ * 字大一点就放不下；可滚就不会挤成两行、也不会把字缩到看不清。
+ * 顺序与文案取自 [ReminderRepeat.ALL]，不要在别处另写一份。
+ */
+@Composable
+private fun ReminderRepeatPicker(
+    value: Int,
+    onChange: (Int) -> Unit,
+) {
+    val haptics = LocalXunjiHaptics.current
+    val accent = MiuixTheme.colorScheme.primary
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        ReminderRepeat.ALL.forEach { (id, label) ->
+            val selected = ReminderRepeat.normalize(value) == id
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(
+                        if (selected) {
+                            accent.copy(alpha = 0.14f)
+                        } else {
+                            MiuixTheme.colorScheme.surfaceContainerHigh
+                        },
+                    )
+                    .clickable {
+                        haptics.tap()
+                        onChange(id)
+                    }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                contentAlignment = androidx.compose.ui.Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = MiuixTheme.textStyles.main,
+                    color = if (selected) accent else MiuixTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
+
+/**
+ * 从正文里扫出一份**大纲**（标题列表）。
+ *
+ * 认的就是 Markdown 的标题语法 `# `…`###### `（正文渲染时用的同一套口径）：
+ *  · ``` 围栏**里面**的行不算标题（那是代码，不是结构）——围栏状态必须跟着走；
+ *  · 行首 `#` 后面必须跟一个空格才算（`#随手打的话题` 不是标题）；
+ *  · `|` 表格行不算（表格里出现 `#` 只是内容）。
+ *
+ * @return 每项 = 字符位置 + 层级（1..6）+ 去掉井号后的标题文字
+ */
+internal data class OutlineItem(val offset: Int, val level: Int, val text: String)
+
+internal fun outlineOf(content: String): List<OutlineItem> {
+    if (content.isEmpty()) return emptyList()
+    val out = ArrayList<OutlineItem>()
+    var inFence = false
+    var lineStart = 0
+    while (lineStart <= content.length) {
+        val nl = content.indexOf('\n', lineStart)
+        val lineEnd = if (nl < 0) content.length else nl
+        val line = content.substring(lineStart, lineEnd)
+        if (line.trimStart().startsWith("```")) {
+            inFence = !inFence
+        } else if (!inFence && !line.trimStart().startsWith("|")) {
+            val trimmed = line.trimStart()
+            val hashes = trimmed.takeWhile { it == '#' }.length
+            if (hashes in 1..6 && trimmed.length > hashes && trimmed[hashes] == ' ') {
+                val text = trimmed.substring(hashes + 1).trim()
+                if (text.isNotEmpty()) {
+                    out += OutlineItem(
+                        offset = lineStart + (line.length - trimmed.length),
+                        level = hashes,
+                        text = text,
+                    )
+                }
+            }
+        }
+        if (nl < 0) break
+        lineStart = nl + 1
+    }
+    return out
+}
+
+
+/**
+ * 「快速开始」里那几个模板（标签 to Markdown 正文）。
+ *
+ * 为什么是这四个：都是**结构性**的内容（有明确骨架、照着填就行），
+ * 而不是「随便写点什么」—— 日记那种要自由发挥的，给模板反而碍事。
+ * 模板就是一段 Markdown，填进去之后和手写的正文没有任何区别（导出、表格、大纲全都照常）。
+ */
+internal val quickStartTemplates: List<Pair<String, String>> = listOf(
+    "会议记录" to """## 参会人
+
+## 议题
+1. 
+
+## 结论
+- 
+""",
+    "读书笔记" to """## 书名
+
+## 摘录
+
+> 
+
+## 想法
+- 
+""",
+    "周计划" to """## 这周重点
+- [ ] 
+
+## 其他
+- [ ] 
+""",
+    "购物清单" to """## 要买
+- [ ] 
+""",
+)

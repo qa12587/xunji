@@ -38,6 +38,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Sort2
 import top.yukonga.miuix.kmp.icon.symbol.Starred
 import top.yukonga.miuix.kmp.symbol.toImageVector
+import androidx.compose.ui.text.AnnotatedString
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -133,12 +134,19 @@ fun NoteGalleryCard(
                     }
                 }
 
-                val previewText = if (note.kind == NoteKind.Todo) {
-                    note.todos.joinToString("\n") { (if (it.done) "✓ " else "○ ") + it.text }
+                // 画廊卡片原来直接给 `note.content`（**整篇正文、没截断**）——
+                // 与列表卡片同一个 native abort 隐患，顺手一起收进 markdownPreview（内含截断）。
+                val previewText: AnnotatedString = if (note.kind == NoteKind.Todo) {
+                    AnnotatedString(note.todos.joinToString("\n") { (if (it.done) "✓ " else "○ ") + it.text })
                 } else {
-                    note.content
+                    markdownPreview(
+                        raw = note.content,
+                        markerColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.28f),
+                        dimColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        baseFontSizeSp = 14f,
+                    )
                 }
-                if (settings.showPreview && previewText.isNotBlank()) {
+                if (settings.showPreview && previewText.text.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = previewText,

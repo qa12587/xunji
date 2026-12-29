@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
@@ -43,6 +44,12 @@ object XunjiSceneTick {
     var value: Float = 0f
 }
 
+/**
+ * ⚠️ 这里原本有一条「页面采样层超过 20 行就不录」的闸门（[PAGE_BACKDROP_MAX_LINES] + [contentLines] +
+ * `overBudget`）—— 2026-12-23 已整体撤除，因为它治的是症状（长文档没玻璃），
+ * 真因是**采样层没裁边界**：录制缓冲的高跟着正文长度涨。修法见下面 `clipToBounds()` 的注释。
+ */
+
 @Composable
 fun XunjiPage(
     modifier: Modifier = Modifier,
@@ -70,14 +77,27 @@ fun XunjiPage(
     content: @Composable (PaddingValues) -> Unit,
 ) {
     // 每页一层：只录内容，不含顶栏
-    val screenBackdrop = rememberLayerBackdrop()
+    // 同 EditorScreen 的 bodyBackdrop：这层也只被玻璃采样，降到一半分辨率省 3/4 内存
+    // （顶栏渐进模糊、底栏、面板都采它；采出来是要模糊的，降采样看不出差别）。
+    val screenBackdrop = rememberLayerBackdrop(recordScale = 0.5f)
     val lastProgress = remember { mutableFloatStateOf(Float.NaN) }
     val lastExtra = remember { mutableFloatStateOf(Float.NaN) }
     val progressState = rememberUpdatedState(recordProgress)
     val extraState = rememberUpdatedState(extraRecordSignal)
     // mustRecord 只建一次：在 draw 阶段读这两个信号，任何一个变了才让采样层重录
+    // 用 rememberUpdatedState 让绘制期能读到最新值（绘制 lambda 不能读组合参数）。
+    // 上次录制时间（ms）：给重录加节流（见下）
+    val lastRecordAtMs = remember { LongArray(1) }
     val mustRecord: () -> Boolean = remember {
         {
+            val nowMs = System.nanoTime() / 1_000_000L
+            // ⚠️ **最小重录间隔 60ms**（2026-12-23）：这一层是**顶栏 AGSL 模糊的采样源**，
+            //    而 shader 每次重录都要为输入建离屏纹理；滚动时逐帧重录 = 持续申请/释放
+            //    ⇒ native 内存抖动 ⇒ OOM（「长内容就闪退」的机制）。
+            //    60ms ≈ 每 3~4 帧一次，模糊观感无差别，纹理申请频率降到 1/4。
+            if (lastRecordAtMs[0] > 0L && nowMs - lastRecordAtMs[0] < 60L) {
+                false
+            } else {
             val read = progressState.value
             val readExtra = extraState.value
             if (read == null && readExtra == null) {
@@ -90,13 +110,20 @@ fun XunjiPage(
                 lastProgress.floatValue = v
                 lastExtra.floatValue = e
                 // 顺手告诉外层页面层「内容动了」，它才知道要不要跟着重录
-                if (changed) XunjiSceneTick.value = v + e
+                if (changed) {
+                    lastRecordAtMs[0] = nowMs
+                    XunjiSceneTick.value = v + e
+                }
                 changed
+            }
             }
         }
     }
 
-    CompositionLocalProvider(LocalScreenBackdrop provides screenBackdrop) {
+    // 采样源逐页提供（顶栏模糊带 / 底栏 / 弹层采它；见文件头的结构说明）
+    CompositionLocalProvider(
+        LocalScreenBackdrop provides screenBackdrop,
+    ) {
         Scaffold(
             modifier = modifier,
             containerColor = containerColor,
@@ -108,6 +135,14 @@ fun XunjiPage(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    // ⚠️ **先裁到节点边界，再录**（2026-12-23 定案，与编辑器的正文层同一处理）：
+                    //    里面的滚动容器会把子内容按**整篇高度**画出来（55 行正文实测 3691px），
+                    //    而 layerBackdrop 录的是「绘制出来的内容」—— 录制缓冲的高与正文长度同阶。
+                    //    真正把它光栅化的是**采样方**（顶栏模糊带 / 底栏 / 弹层）：
+                    //    它们一采样就要为这张巨图建纹理，native 分配失败 ⇒ 直接崩进程
+                    //    （所以「长内容就崩、把模糊带关掉就不崩」：没人采样就没人光栅化）。
+                    //    clipToBounds 把绘制裁到节点自身尺寸（= 可视区一屏），缓冲从此与内容长度无关。
+                    .clipToBounds()
                     // 只在这个内容层里录一张，且**只在进度变化时重录**（mustRecord）。
                     // 这一层里没有任何玻璃件，所以重录也不会形成自我引用。
                     .layerBackdrop(screenBackdrop, mustRecord = mustRecord),

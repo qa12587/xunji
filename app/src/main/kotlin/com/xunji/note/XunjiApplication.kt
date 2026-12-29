@@ -20,11 +20,35 @@ class XunjiApplication : Application() {
         AppLog.installCrashHandler()
         AppLog.info("应用", "启动 v${BuildConfig.VERSION_NAME}")
 
+        // ⚠️ 「刚装过包」这一种必须**先排除**（2026-12-24 定案，根因见
+        //    Download/xunji-crash 里那几份 21:23 / 23:21 的报告）：
+        //    装新包时系统会**杀掉正在运行的进程**，启动标记必然留下来 ——
+        //    下次打开 App 就被判成「上次没走完首帧」，连着两次还会把材质降成纯色模式
+        //    （用户看到的是「装完包一打开，玻璃没了」），同时白写一份「启动失败」报告。
+        //    用户如果频繁装包试用，这条会一路把误判攒到「连续 2 次」。
+        //
+        //    判据用**包的最后更新时间**：刚更新过包 ⇒ 这次读到的旧标记是装包杀进程留下的，
+        //    不是崩溃。（开机重启留下的标记由 [com.xunji.note.util.ReminderScheduler.BootReceiver] 清。）
+        val justUpdated = runCatching {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            System.currentTimeMillis() - info.lastUpdateTime < JUST_UPDATED_GRACE_MS
+        }.getOrDefault(false)
+        if (justUpdated && prev.booting) {
+            AppLog.debug("材质", "刚装过包：上次的启动标记是装包杀进程留下的，不算启动异常")
+            // 顺手清掉标记与计数：后面的 crashStreak 判断与报告都不该再拿它说事
+            StartupGuard.markBooted(this)
+        }
+
         // —— 材质保底。三个顺序点都不能动，动一个兜底就失效 ——
         // 1) 先读「上次是否走完首帧」，再立刻把标记写下去（同步落盘）。
         //    必须写在任何可能崩溃的代码之前：原生层 abort 时，异步写盘根本来不及落。
         // 「打不开」（首帧都没到）或「探测把进程整死」——两种都算一次启动异常
-        val lastCrashed = StartupGuard.previousRunWasCrash(prev) || prev.probing
+        val lastCrashed = !justUpdated &&
+            (StartupGuard.previousRunWasCrash(prev) || prev.probing)
+        // 「探测把进程整死」是唯一算得上「这台机器真的扛不住着色器」的信号：
+        // 单独记一笔，给安全模式的自愈当额度（整死过两次就不再三番五次去试了）。
+        // 刚装过包时那次「探测中」也多半是装包杀进程，不该扣这份额度。
+        if (!justUpdated && prev.probing) StartupGuard.noteProbeCrash(this)
         // 提醒 / 备份 / 小组件拉起的后台进程，干完活被系统回收 —— 这是本机最常见的
         // 「疑似启动失败」来源，但**不是崩溃**：留一行日志就走，不计数、也不写报告。
         if (StartupGuard.previousRunWasBackground(prev)) {
@@ -91,11 +115,19 @@ class XunjiApplication : Application() {
         AppLog.debug("应用", "应用就绪（Application.onCreate 完成）")
     }
 
+    companion object {
+        /**
+         * 「刚更新过包」的宽限期。
+         *
+         * 这段时间内读到的旧启动标记一律算作「装包时被杀」留下的，不判启动异常。
+         * 5 分钟足够覆盖「装完包立刻打开」这个最常见动作，又不会把真正的启动崩溃
+         * 一直挡在外面（真崩溃是**连着**发生的，通常就在几秒内）。
+         */
+        private const val JUST_UPDATED_GRACE_MS = 5 * 60 * 1000L
+    }
+
     /** 重开 App 时把未来还没到点的提醒重新交给系统闹钟。 */
     private fun rescheduleAllReminders() {
-        val notes = AppGraph.repo.notes.value
-        notes.forEach { note ->
-            if (note.reminderAt > System.currentTimeMillis()) ReminderScheduler.schedule(this, note)
-        }
+        runCatching { ReminderScheduler.rescheduleAll(this) }
     }
 }

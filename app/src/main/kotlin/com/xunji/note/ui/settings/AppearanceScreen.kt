@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.xunji.note.data.AppGraph
+import com.xunji.note.data.StartupGuard
 import com.xunji.note.ui.components.SettingsCard
 import com.xunji.note.ui.components.ThemePreviewCard
 import com.xunji.note.ui.components.ToggleOrderItem
@@ -371,29 +372,55 @@ fun AppearanceScreen(
                     title = "触感反馈",
                     summary = smallHint(settings, "拖动与按压时振动"),
                 )
+                // 材质状态：这是「状态」不是「说明」，**不受「隐藏小字提示」管** ——
+                // 藏了就会出现「沉浸莫名没了、还查不出为什么」这种事
+                // （用户既定口径：说明受开关管，状态永不隐藏）。
+                // 读一下 revision：材质档、降级状态一变，这一行要跟着变。
+                @Suppress("UNUSED_VARIABLE")
+                val materialRevision = GlassSafety.revision
+                val materialDown = GlassSafety.safeMode || GlassSafety.lastFailure != null
                 OverlayDropdownPreference(
                     items = XunjiMaterial.labels(),
                     selectedIndex = XunjiMaterial.indexOf(settings.appMaterial),
                     title = "应用材质效果",
-                    // 下拉右侧已经显示当前档位，小字只在「本机不支持」时才出现
-                    summary = smallHint(
-                        settings,
-                        when {
-                            GlassSafety.safeMode -> "安全模式（上次启动异常，材质已临时关闭）"
-                            GlassSafety.lastFailure != null -> "材质绘制异常，已自动降级"
-                            !XunjiMaterial.isSelectable() -> "本机不支持模糊"
-                            else -> ""
-                        },
-                    ),
+                    // 下拉右侧已经显示当前档位，这行只在「降级 / 本机不支持」时才出现
+                    summary = when {
+                        GlassSafety.safeMode -> "已临时关闭（上次启动异常），整机正在用纯色"
+                        GlassSafety.lastFailure != null -> "已自动降级为纯色（材质绘制异常）"
+                        !XunjiMaterial.isSelectable() -> "本机不支持模糊"
+                        else -> null
+                    },
                     enabled = XunjiMaterial.isSelectable(),
                     onSelectedIndexChange = { index ->
                         val value = XunjiMaterial.valueAt(index)
-                        // 手动选档 = 明确表态要再试一次：清掉降级状态与安全模式
-                        GlassSafety.retryProbe()
+                        // 手动选档 = 明确表态要再试一次：清掉降级状态与安全模式，
+                        // 并把「自愈额度」还回去（见 StartupGuard.probeCrash）
+                        // 切档 → 异步重探（见 GlassSafety.retryProbe 的说明：
+                        // 同步编译 5 份 AGSL 就是「切换材质时卡一下」的原因）
+                        GlassSafety.retryProbe("用户手动选择", async = true)
+                        StartupGuard.resetProbeCrash(context)
                         repo.updateSettings { s -> s.copy(appMaterial = value) }
                         AppLog.info("材质", "已切换为「${XunjiMaterial.labelOf(value)}」")
                     },
                 )
+                if (materialDown) {
+                    // 一键把沉浸要回来：不必去猜「先换别的档再换回来」那套。
+                    // 只在降级/安全模式时出现 —— 正常状态下不留多余的入口。
+                    BasicComponent(
+                        title = "恢复沉浸",
+                        summary = "重新开启玻璃材质，现在就试一次",
+                        onClick = {
+                            GlassSafety.retryProbe("用户手动恢复", async = true)
+                            StartupGuard.resetProbeCrash(context)
+                            AppLog.info("材质", "用户点了「恢复沉浸」")
+                            showSnackbar("已重新开启材质")
+                        },
+                    )
+                }
+                // 顶栏渐进式模糊：**「无材质」档下直接不可用**（用户 2026-12-21：
+                // 「用无材质，渐进式模糊那个就不能打开显示」）。
+                // 理由也说得通：渐进模糊本身就依赖材质那套模糊能力，无材质档下它本来就没效果，
+                // 与其让开关开着却没反应，不如在这里就拦住。
                 SwitchPreference(
                     checked = settings.progressiveBlur,
                     onCheckedChange = { on ->
@@ -401,6 +428,15 @@ fun AppearanceScreen(
                         AppLog.info("顶栏模糊", if (on) "已开启" else "已关闭")
                     },
                     title = "顶栏渐进式模糊",
+                    enabled = settings.appMaterial != XunjiMaterial.NONE,
+                    summary = smallHint(
+                        settings,
+                        if (settings.appMaterial == XunjiMaterial.NONE) {
+                            "「无材质」档下用不了；想用它先把「应用材质效果」换成别的档"
+                        } else {
+                            ""
+                        },
+                    ),
                 )
                 // 液态档滑块回弹：只对「液态玻璃」有意义
                 SwitchPreference(
@@ -625,7 +661,7 @@ fun AppearanceScreen(
                         onMove = { id, delta ->
                             repo.updateSettings { s -> editorBarMove(s, id, delta) }
                         },
-                        hint = "拖动排序；关掉的沉到底部，最多 5 个",
+                        hint = "拖动排序；关掉的沉到底部，最多 6 个｜只列归底栏的功能",
                     )
                     Spacer(Modifier.height(10.dp))
                 }
@@ -647,7 +683,7 @@ fun AppearanceScreen(
                         hidden = settings.noteMenuHidden,
                         onToggle = { id -> repo.updateSettings { s -> noteMenuToggle(s, id) } },
                         onMove = { id, delta -> repo.updateSettings { s -> noteMenuMove(s, id, delta) } },
-                        hint = "「更多」菜单里的项；关掉的沉到底部",
+                        hint = "「更多」菜单里的项；关掉的沉到底部｜只列归菜单的功能",
                     )
                     Spacer(Modifier.height(10.dp))
                 }

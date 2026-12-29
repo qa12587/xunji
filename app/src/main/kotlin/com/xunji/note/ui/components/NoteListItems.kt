@@ -4,9 +4,11 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import android.view.MotionEvent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -293,6 +295,12 @@ private fun GridRow(
     Row(
         modifier = dragModifier
             .fillMaxWidth()
+            // ⚠️ **同一行两张卡拉成等高**（2026-12-24 用户：「日期对齐啊」）。
+            //    卡片高度改为「由内容决定」之后，两张卡会各长各的 —— 日期就不在一条线上了。
+            //    IntrinsicSize.Min 让这一行的高度先按「两张卡里更高的那张」定下来，
+            //    再配合子项的 fillMaxHeight 把矮的那张撑到同样高；
+            //    卡内底部的 weight Spacer 会把日期顶到最下面，于是**两张卡的日期齐平**。
+            .height(IntrinsicSize.Min)
             .padding(horizontal = CardMetrics.HorizontalMargin, vertical = CardMetrics.VerticalMargin),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -304,7 +312,8 @@ private fun GridRow(
                 onClick = { onClick(note) },
                 onLongClick = { onLongClick(note) },
                 showDragHandle = showDragHandle,
-                modifier = Modifier.weight(1f),
+                // fillMaxHeight 配合上面的 IntrinsicSize.Min：与同行的另一张卡齐高
+                modifier = Modifier.weight(1f).fillMaxHeight(),
             )
         }
         if (row.size == 1) {

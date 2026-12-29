@@ -710,12 +710,17 @@ private fun RowScope.BarTabItem(
             tint = if (selected) selectedColor else unselectedColor,
         )
         Spacer(Modifier.height(3.dp))
-        Text(
-            text = label,
-            style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
-            // 图标近黑、文字略淡一档，与小米底栏的层次一致
-            color = if (selected) selectedColor else unselectedColor.copy(alpha = 0.85f),
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-        )
+        // 标签文字受「隐藏小字提示 → **主页底栏的文字**」管
+        // （2026-12-21：四处底栏已拆成四条独立开关，各自能单独关）。
+        // 藏了只少这行字，图标与点击照旧。
+        if (!LocalSmallTextPolicy.current.hides(SMALL_TEXT_BAR_HOME)) {
+            Text(
+                text = label,
+                style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
+                // 图标近黑、文字略淡一档，与小米底栏的层次一致
+                color = if (selected) selectedColor else unselectedColor.copy(alpha = 0.85f),
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            )
+        }
     }
 }

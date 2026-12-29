@@ -81,6 +81,14 @@ fun XunjiDatePickerDialog(
     initialMillis: Long,
     onDismiss: () -> Unit,
     onConfirm: (year: Int, month: Int, day: Int) -> Unit,
+    /**
+     * 标题下方的**附加操作行**（可选）。
+     *
+     * 用来放「取消提醒」这类「和当前这个对象有关、但不属于确定/取消」的动作 ——
+     * 放在这里而不是菜单里，是因为它只在**已经有提醒**时才有意义
+     * （2026-12-21 用户：菜单里不该常驻一条「取消提醒」）。
+     */
+    extraAction: (@Composable () -> Unit)? = null,
 ) {
     val init = remember { Calendar.getInstance().apply { timeInMillis = initialMillis } }
     var year by remember(show) { mutableIntStateOf(init.get(Calendar.YEAR)) }
@@ -101,6 +109,11 @@ fun XunjiDatePickerDialog(
         insideMargin = DpSize(24.dp, 12.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
+            // 附加操作（比如「取消提醒」）放在滚轮上方：只在有提醒时才被传进来
+            extraAction?.let {
+                it()
+                Spacer(Modifier.height(6.dp))
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -148,6 +161,11 @@ fun XunjiTimePickerDialog(
     initialMinute: Int,
     onDismiss: () -> Unit,
     onConfirm: (hour: Int, minute: Int) -> Unit,
+    /**
+     * 滚轮上方的**附加内容**（可选）。编辑器用它摆「重复方式」那一排：
+     * 重复是「确定」之前最后要定的一件事，放在这里是顺手的。
+     */
+    extraContent: (@Composable () -> Unit)? = null,
 ) {
     var hour by remember(show) { mutableIntStateOf(initialHour.coerceIn(0, 23)) }
     var minute by remember(show) { mutableIntStateOf(initialMinute.coerceIn(0, 59)) }
@@ -159,6 +177,10 @@ fun XunjiTimePickerDialog(
         insideMargin = DpSize(24.dp, 12.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
+            extraContent?.let {
+                it()
+                Spacer(Modifier.height(10.dp))
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),

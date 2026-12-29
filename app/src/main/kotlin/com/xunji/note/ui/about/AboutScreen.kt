@@ -45,8 +45,9 @@ import com.xunji.note.ui.components.rememberBlurProgress
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
-import com.haooz.softglass.backdrop.backdrops.layerBackdrop
-import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
+// 「直接沉浸」用的采样层：**miuix 官方** 那套（不是 softglass 的）
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -120,8 +121,8 @@ fun AboutScreen(nav: Navigator) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    // 流光一直在动：每帧重录，卡片玻璃才不会定格
-                    .layerBackdrop(backdrop, alwaysRecord = true),
+                    // 流光一直在动：交给 miuix 的采样层跟着重录，卡片玻璃才不会定格
+                    .layerBackdrop(backdrop),
             ) {
                 AuroraBackground(modifier = Modifier.fillMaxSize()) { }
             }
@@ -171,21 +172,21 @@ fun AboutScreen(nav: Navigator) {
                 Spacer(Modifier.height(40.dp))
 
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    SettingsCard(glassBackdrop = backdrop, alwaysGlass = true) {
+                    SettingsCard(immersiveBackdrop = backdrop) {
                         SettingsValueRow(
                             title = "基于 Miuix 框架",
                             value = "GitHub",
                             onClick = { openUrl(MIUIX_URL) },
                         )
                     }
-                    SettingsCard(glassBackdrop = backdrop, alwaysGlass = true) {
+                    SettingsCard(immersiveBackdrop = backdrop) {
                         SettingsValueRow(
                             title = "开源协议",
                             value = "Apache-2.0",
                             onClick = { openUrl(LICENSE_URL) },
                         )
                     }
-                    SettingsCard(glassBackdrop = backdrop, alwaysGlass = true) {
+                    SettingsCard(immersiveBackdrop = backdrop) {
                         SettingsValueRow(
                             title = "第三方开源库",
                             onClick = { showLibraries = true },
@@ -194,7 +195,7 @@ fun AboutScreen(nav: Navigator) {
 
                     Spacer(Modifier.height(4.dp))
 
-                    SettingsCard(glassBackdrop = backdrop, alwaysGlass = true) {
+                    SettingsCard(immersiveBackdrop = backdrop) {
                         // 这段是「说明」，归小字提示管（开关打开且勾了「设置里的说明」时不显示）
                         val privacyText = smallHint(
                             settings,

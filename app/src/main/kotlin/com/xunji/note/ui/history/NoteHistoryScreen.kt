@@ -44,6 +44,18 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
+ * 卡片预览最多取多少个字符。
+ *
+ * ⚠️ **必须截断**（2026-12-23 定案）：预览原先直接给 `note.preview`（= 整篇正文），
+ *    而 Skia 的段落布局对超长文本有硬限制 —— 一篇几万字的笔记光靠列表卡片
+ *    就能把 native 内存撑爆（native abort，没有 Java 堆栈，所以「闪退却查不到原因」）。
+ *    截图里那三处 `.take(120)`（提醒、桌面小组件）本来就写对了，只有列表卡片漏了。
+ * 200 字 ≈ 卡片上那 3 行（溢出会 Ellipsis），够看。
+ */
+private const val PREVIEW_TAKE = 200
+
+
+/**
  * 笔记的版本历史。
  *
  * 编辑器每次保存时会顺手记一条（同一篇 3 分钟内的连续改动合并成一条，每篇最多留 30 条）。
@@ -219,7 +231,8 @@ fun NoteHistoryScreen(noteId: String, nav: Navigator, showSnackbar: (String) -> 
 
 /** 版本在列表里那行小字：先给内容摘要，空的话退回标题。 */
 private fun revisionSummary(rev: NoteRevision): String {
-    val body = rev.preview.replace("\n", " ").trim()
+    // 同上：版本历史的预览也要截断，别把整篇正文交给 Text
+    val body = rev.preview.replace("\n", " ").trim().take(PREVIEW_TAKE)
     val text = when {
         body.isNotBlank() -> body
         rev.title.isNotBlank() -> rev.title

@@ -6,7 +6,14 @@ import java.util.Date
 import java.util.Locale
 
 private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-private val dayFormat = SimpleDateFormat("MM-dd", Locale.getDefault())
+/**
+ * 日期（同年）：**要带时分**（2026-12-24 用户：「另外看看日期」）。
+ *
+ * ⚠️ 原来只有 `MM-dd`，于是「今天 / 昨天」那一档显示 `20:22`、再往前就只剩 `12-24`
+ * —— 同一个列表里，近的带点、远的没点，看着就像「日期显示不全」。
+ * 现在统一到「月-日 时:分」，四档的信息量就一致了。
+ */
+private val dayFormat = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
 private val yearFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
 private val fullFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
 
@@ -31,6 +38,7 @@ fun formatFriendly(ts: Long): String {
 }
 
 fun formatFull(ts: Long): String = if (ts <= 0L) "" else fullFormat.format(Date(ts))
+
 
 private val chineseDateTimeFormat = SimpleDateFormat("yyyy年M月d日 HH:mm", Locale.getDefault())
 

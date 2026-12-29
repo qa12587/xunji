@@ -76,13 +76,21 @@ object GlassSafety {
 
     /**
      * 首帧画完之后调用：逐份试编译，失败就关掉对应效果。
+     *
+     * ⚠️ 这个函数会**同步编译 5 份 AGSL**（玻璃体 / 渐进模糊 ×2 / 透镜），几百毫秒量级 ——
+     *    只该在启动时（首帧后）调一次。用户交互路径请走 [retryProbe]（它会跳过或挪后台）。
      */
     fun probe() {
         if (probed) return
         probed = true
+        runProbe()
+        bump()
+    }
+
+    /** 探测主体（不含 [probed] 的占用与 [bump]）—— 便于挪到后台线程执行。 */
+    private fun runProbe() {
         if (safeMode) {
             closeAll()
-            bump()
             AppLog.warn("材质", "安全模式：跳过着色器探测，材质保持关闭")
             return
         }
@@ -91,7 +99,6 @@ object GlassSafety {
             progressiveOk = false
             couiOk = isRenderEffectSupported()
             lensOk = false
-            bump()
             AppLog.warn("材质", "本机不支持运行时着色器（AGSL），柔光/液态已关闭，退到磨砂或纯色")
             return
         }
@@ -100,7 +107,6 @@ object GlassSafety {
             canCompile(PROGRESSIVE_DENOISE_SHADER)
         lensOk = canCompile(LIQUID_LENS_SHADER)
         couiOk = isRenderEffectSupported()
-        bump()
         AppLog.debug(
             "材质",
             "着色器探测：玻璃=" + (if (glassOk) "可用" else "不可用") +
@@ -119,13 +125,58 @@ object GlassSafety {
         AppLog.warn("材质", "进入安全模式（纯色模式）：$reason")
     }
 
-    /** 用户手动选了材质档 = 明确表态要再试一次：清掉降级状态并重新探测。 */
-    fun retryProbe() {
+    /**
+     * 用户手动选了材质档 = 明确表态要再试一次：清掉降级状态并重新探测。
+     *
+     * @param reason 记进日志的来由（「用户手动选择」/「安全模式自愈」），排查时要能区分。
+     */
+    fun retryProbe(reason: String = "用户手动选择", async: Boolean = false) {
+        // ⚠️ **2026-12-24 修「切换材质档卡顿」**（就是这里）：
+        //    原先它无条件 `probed = false` 再 `probe()`，而 probe() 是**同步编译 5 份 AGSL** ——
+        //    于是用户在外观页每点一下档位（比如切到「柔光玻璃」），主线程被占住几百毫秒，
+        //    整页卡一下。而「玻璃 / 渐进 / 透镜 / COUI 能不能用」是**机器能力**，跟选哪一档无关，
+        //    没有降级记录时一次都用不着重探。
+        if (probed && lastFailure == null && !safeMode) {
+            AppLog.info("材质", "已重新启用材质（$reason）：能力未变，跳过重探")
+            return
+        }
         safeMode = false
         lastFailure = null
         probed = false
-        probe()
-        AppLog.info("材质", "已重新启用材质（用户手动选择）")
+        AppLog.info("材质", "已重新启用材质（$reason）")
+        if (!async) {
+            // 启动路径（安全模式自愈）走这条：必须同步 —— 后面的启动标记要看探测结果
+            probe()
+            return
+        }
+        // 真需要重探（从降级 / 安全模式恢复）：编译挪到后台线程，完成后再回主线程通知重组
+        probed = true
+        probeExecutor.execute {
+            runCatching { runProbe() }
+                .onFailure { AppLog.warn("材质", "着色器探测异常：${it.message}") }
+            mainHandler.post { bump() }
+        }
+    }
+
+    /** 探测用的后台线程：AGSL 编译是纯 CPU 的事，放这儿做，主线程不卡。 */
+    private val probeExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "xunji-shader-probe").apply { isDaemon = true }
+    }
+
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /**
+     * 退出安全模式，但**不**立刻重新探测（材质会在稍后自己回来）。
+     *
+     * 用途：安全模式只该挡「紧跟着的那一次启动」。那一次能完整跑完（首帧 + 关掉材质的
+     * 那次探测），就说明机器不是真的扛不住 —— 下次启动就该把沉浸还回来，
+     * 而不是让用户自己去外观页点一次（用户根本不知道入口在哪）。
+     */
+    fun leaveSafeMode() {
+        if (!safeMode) return
+        safeMode = false
+        bump()
+        AppLog.info("材质", "已退出安全模式（本次启动完整跑完）")
     }
 
     /** 绘制期炸了一次：降级，而不是崩。 */

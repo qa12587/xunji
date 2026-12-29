@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.xunji.note.data.AppGraph
@@ -97,6 +98,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xunji.note.ui.components.XunjiSceneTick
 import com.xunji.note.data.NoteKind
 import com.xunji.note.data.PendingIntake
+import com.xunji.note.data.StartupGuard
 import com.xunji.note.util.TodoNotification
 import com.xunji.note.widget.XunjiWidget
 import com.xunji.note.ui.components.ConfirmButtons
@@ -205,7 +207,8 @@ fun XunjiApp() {
         }
         val nav = remember(backStack) { Navigator(backStack) }
         // 页面内容作为背景采样源（SoftGlass 采样层）：顶栏渐进模糊、底栏玻璃、卡片玻璃都采它
-        val backdrop = rememberLayerBackdrop()
+        // 场景层（底栏 / 弹层 / 卡片采样它）同样降到一半分辨率：观感不变、内存省 3/4
+        val backdrop = rememberLayerBackdrop(recordScale = 0.5f)
         val current = backStack.lastOrNull() as? Route ?: Route.Notes
         // 给绘制期的重录判据用：绘制期不能直接读 backStack
         val currentRouteState = rememberUpdatedState(current)
@@ -316,7 +319,9 @@ fun XunjiApp() {
                     confirmText = "恢复材质",
                     cancelText = "先这样",
                     onConfirm = {
-                        GlassSafety.retryProbe()
+                        GlassSafety.retryProbe("安全模式提示里点恢复", async = true)
+                        // 用户明确要求再试一次：把自愈额度还回去
+                        StartupGuard.resetProbeCrash(context)
                         AppLog.info("材质", "用户在安全模式提示里点了「恢复材质」")
                         showSafeModeNotice = false
                         showSnackbar("已恢复材质")
@@ -494,6 +499,11 @@ pagerState.scrollToPage(idx)
                         // 采样层挂在分页容器上：四页共用一个采样源，底栏与顶栏才有东西可采
                         modifier = Modifier
                             .fillMaxSize()
+                            // ⚠️ 先裁到节点边界再录（同 XunjiPage / 编辑器正文层的处理）：
+                            //    页面内部的滚动容器会把子内容按整篇高度画出来，
+                            //    不裁的话这一层的缓冲高会跟着正文长度涨，
+                            //    采样它的底栏 / 弹层一采样就要为巨图建纹理 → native 崩。
+                            .clipToBounds()
                             // 这一层是给「底栏 / 弹层 / 卡片」采样的页面层（它们在层外，不会采到自己）。
                             // 只在与滚动刻度/页面变化时才重录（见 sceneMustRecord）。
                             // 注意：顶栏那条模糊带不在这一层里 —— 它采的是 XunjiPage 逐页提供的更内层。
@@ -513,6 +523,8 @@ pagerState.scrollToPage(idx)
                     Box(
                         modifier = Modifier
                             .matchParentSize()
+                            // 同上：先裁到节点边界再录（内容层的缓冲高不能跟着正文长度涨）
+                            .clipToBounds()
                             // 同上：只在页面动了才重录
                             .layerBackdrop(backdrop, mustRecord = sceneMustRecord),
                     ) {

@@ -1,5 +1,6 @@
 package com.xunji.note.ui.components
 
+import com.xunji.note.data.AppLog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.combinedClickable
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
@@ -40,7 +42,11 @@ import top.yukonga.miuix.kmp.icon.symbol.Alarm
 import top.yukonga.miuix.kmp.icon.symbol.Starred
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import com.xunji.note.ui.components.LocalXunjiHaptics
+import androidx.compose.ui.text.AnnotatedString
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+// 预览的截断长度见 [PREVIEW_TAKE]（MarkdownPreview.kt，卡片 / 网格 / 画廊共用一个值）
+
 
 /** 笔记卡片：MIUI 笔记风格的彩色圆角卡片。 */
 @Composable
@@ -151,19 +157,31 @@ fun NoteCard(
                 }
             }
 
-            val previewText = if (note.kind == NoteKind.Todo) {
-                note.todos.joinToString("  ") { (if (it.done) "✓ " else "○ ") + it.text }
+            // **渲染 Markdown**（2026-12-24）：卡片上直接画出排版后的样子 ——
+            // 不再是 `**粗**` 这种带着星号的原文（那正是「列表像半成品」的来源）。
+            // 截断仍然必需（见 MarkdownPreview.kt 里 PREVIEW_TAKE 的说明）。
+            val previewText: AnnotatedString = if (note.kind == NoteKind.Todo) {
+                AnnotatedString(note.todos.joinToString("  ") { (if (it.done) "✓ " else "○ ") + it.text })
             } else {
-                note.preview.replace('\n', ' ')
+                markdownPreview(
+                    raw = note.preview,
+                    markerColor = markColor,
+                    dimColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    baseFontSizeSp = 14f,
+                    highlight = highlight,
+                )
             }
-            if (settings.showPreview && previewText.isNotBlank()) {
+            if (settings.showPreview && previewText.text.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = highlightText(previewText, highlight, markColor),
+                    text = previewText,
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
+                    // 列表卡片：3 → 4 → **6 行**（同上）
+                    // 预览 6 行（2026-12-26 用户先要 5、随后改回 6）
+                    maxLines = 6,
+                    // 同网格卡片：末尾不画省略号
+                    overflow = TextOverflow.Clip,
                 )
             }
 
@@ -213,6 +231,9 @@ fun NoteCard(
                         text = formatFriendly(if (settings.sortMode == 0) note.createdAt else note.updatedAt),
                         style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        // 日期带上时分后更长，限死一行，挤了就省略（绝不换行把布局撑歪）
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (note.reminderAt > 0) {

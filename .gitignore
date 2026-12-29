@@ -7,3 +7,6 @@
 /*.keystore
 # 临时/补丁脚本
 /tmp*.txt
+# Python 缓存（tools/ 下有几个小脚本）
+__pycache__/
+*.pyc

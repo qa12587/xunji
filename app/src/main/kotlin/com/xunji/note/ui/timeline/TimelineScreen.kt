@@ -198,6 +198,11 @@ private fun TimelineRow(
         Box(
             modifier = Modifier
                 .weight(1f)
+                // ⚠️ 缝加在**卡片**上，不是加在整行的 Row 上（2026-12-24）：
+                //    加在 Row 上会让左侧那条竖线跟着断开，变成一段段的虚线
+                //    （线是 fillMaxHeight 撑满整行的）。加在这里，行照旧被撑高，
+                //    线连续，只有卡片之间空出一条。
+                .padding(bottom = 10.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(MiuixTheme.colorScheme.surfaceContainer)
                 .clickable { onClick() }

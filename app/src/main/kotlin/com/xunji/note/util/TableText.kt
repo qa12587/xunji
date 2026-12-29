@@ -1,5 +1,7 @@
 package com.xunji.note.util
 
+import kotlin.math.roundToInt
+
 /**
  * 正文里的 Markdown 表格：解析与渲染。
  *
@@ -78,6 +80,37 @@ class TableRowSpan(
     /** 这一行里每个 `|` 的全局偏移（升序）。 */
     val pipes: List<Int>,
 )
+
+/**
+ * **整张表都要藏起来**的字符偏移：表格行上的**每一个字符**（不只是 `|`、`---`）。
+ *
+ * 为什么整行都要藏（2026-12-22 定案）：正文表格的视觉改由代码**画**出来
+ * （表头底色、等分格线、单元格文字，见 `drawTableBody`），
+ * 原始文字再显示出来就会和画的重叠。
+ * 把它们**等长替换成空格**：屏幕上不显示，而文本长度不变 ⇒ `OffsetMapping.Identity`
+ * 依旧成立，光标、选区、查找高亮、点表格进编辑器全都不需要偏移映射。
+ */
+fun tableBlankOffsets(text: String): Set<Int> {
+    if (!text.contains('|')) return emptySet()
+    val out = mutableSetOf<Int>()
+    var p = 0
+    while (true) {
+        val nl = text.indexOf('\n', p)
+        val le = if (nl < 0) text.length else nl
+        val line = if (le > p) text.substring(p, le) else ""
+        val trimmed = line.trim()
+        if (trimmed.length >= 2 && trimmed.startsWith("|") && trimmed.count { it == '|' } >= 2) {
+            for (i in p until le) out += i
+        }
+        if (nl < 0) break
+        p = nl + 1
+    }
+    return out
+}
+
+/** 取某一列的 Markdown 对齐（`.left`）—— 给正文那张画出来的表用。 */
+fun dividerAligns(line: String): List<TableAlign> =
+    if (isDividerLine(line)) alignsOf(line) else emptyList()
 
 /**
  * 表格里那些「只是标记、不该让人看见」的字符位置：`|` 本身，以及分隔行里的 `-` 和 `:`。
@@ -217,6 +250,190 @@ fun allTableRanges(text: String): List<IntRange> {
     if (runStart >= 0) out += runStart..(runEnd - 1).coerceAtLeast(runStart)
     return out
 }
+
+// ============================================================================
+// 像素口径的排表（2026-12-22 定案）——「里面外面一样大」「各列一样宽」的正解
+//
+// 老办法（按「单位」补空格）为什么不成立：
+//   正文是**比例字体**，一个汉字 ≈1em、一个空格 ≈0.26em、一个竖线 ≈0.26em，
+//   而 `unitsOf` 把汉字算 2、空格算 1 —— 于是「同样 12 个单位」的两种格子
+//   （`列1` + 空格 vs 全空格）在屏幕上差出 20dp 以上：表头那行铺满、下面几行缩成一团。
+//   参考实现（cndichengyu/memo-notes 的 TableAttachmentSpan）根本不靠空格：
+//   它的表格是**按内容宽度等分列宽真画出来的**。寻记正文是纯文本、表格必须是文字，
+//   做不到那一步 —— 但可以换成**按像素**排：先把「一个空格多宽」「这段字多宽」量出来
+//   （用同一份 TextStyle），再逐格算该补几个空格，让**每一行的竖线都落在同一组列边界上**。
+//
+// 要点：
+//  · 列边界取**等分**（整表宽 ÷ 列数），竖线落点与目标列边界最多差半个空格宽，
+//    而且是「对绝对边界取整」——误差不会一格一格累加；
+//  · 整表宽 = 正文可用宽 ⇒ 左右两条边正好压在正文左右边距上（「左右没对齐」一起解决）；
+//  · 内容比它那一列还宽的格（塞不下）→ 返回 null，调用方保留原样，不硬排。
+// ============================================================================
+
+/** 排表用的**像素口径**，由调用方用正文那份 TextStyle 量出来后传进来。 */
+class TablePxMetrics(
+    /** 一个空格渲染出来多宽（px）。 */
+    val spacePx: Float,
+    /** 竖线 `|` 渲染出来多宽（px）。渲染时竖线会被换成空格的话，这里传 [spacePx] 即可。 */
+    val pipePx: Float,
+    /** 量一段「渲染后」的文本有多宽（px）；全空格的串可以不量（内部直接按空格宽乘）。 */
+    val measure: (String) -> Float,
+) {
+    /** 全空格串的宽度：直接乘，不走 [measure]（文本布局会把行尾空格裁掉，量不准）。 */
+    fun widthOfRendered(s: String): Float {
+        if (s.isEmpty()) return 0f
+        var allSpace = true
+        s.forEach { if (it != ' ' && it != '\t') { allSpace = false; return@forEach } }
+        return if (allSpace) s.length * spacePx else measure(s)
+    }
+}
+
+/**
+ * 按像素排一张表：每一行的竖线都落在同一组**等分列边界**上，整表宽 = [totalPx]。
+ *
+ * @param marksHidden 渲染时表格标记（`|`、分隔行的 `-`/`:`）是否被换成了空格
+ *   （＝正文开了 Markdown 渲染 / 有链接高亮时那套 [VisualTransformation] 生效）。
+ *   它决定「分隔行那一格渲染出来是 `---` 还是三个空格」，量宽度时口径不同。
+ * @return 排好的 Markdown 文本；**返回 null ＝ 有格子塞不下它那一列**（调用方别硬排）。
+ */
+fun renderTablePx(
+    cells: List<List<String>>,
+    aligns: List<TableAlign>,
+    totalPx: Float,
+    metrics: TablePxMetrics,
+    marksHidden: Boolean,
+): String? {
+    val cols = (cells.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
+    if (totalPx <= 0f || metrics.spacePx <= 0f) return null
+    fun esc(s: String) = s.replace("\\", "\\\\").replace("|", "\\|").replace("\n", " ").trim()
+    val rows = cells.map { r -> (0 until cols).map { c -> esc(r.getOrElse(c) { "" }) } }
+    val body = if (rows.isEmpty()) listOf(List(cols) { "" }) else rows
+
+    /**
+     * 固定占位（不算任何单元格内容）：行首 `| `、列间 ` | `、行尾 `|`。
+     *
+     * ⚠️ 必须扣掉它（2026-12-22 用户指出「列不等宽」后定案）：
+     *   以前写成 `(totalPx − 一条竖线) / cols` —— 把列间那组分隔符的宽度漏算了，
+     *   于是每列按偏大的列距补白、最后一列被挤成窄列：三列宽窄不一。
+     * 本机实数量化（空格 = 竖线 = 33px、目标 1135px、3 列）：
+     *   错：colPitch = (1135−33)/3 = 367px ⇒ 各列补白 9/10/10 格 ⇒ **不等宽**
+     *   对：cellPitch = (1135−9×33)/3 = 279px ⇒ 各列 8/8/8 格 ⇒ 等宽、整行 1089px
+     */
+    val fixedPx = (cols + 1).toFloat() * metrics.pipePx +
+        (2 * cols - 1).toFloat() * metrics.spacePx
+    /** 每列的**单元格宽**（内容 + 补白），不含分隔符。 */
+    val cellPitch = (totalPx - fixedPx) / cols
+    if (cellPitch <= 0f) return null
+
+    /** 分隔行那一格渲染出来的宽度（`marksHidden` 时是三个空格，否则是 `---` 的字宽）。 */
+    fun dividerWidth(c: Int): Float {
+        val d = when (aligns.getOrElse(c) { TableAlign.Left }) {
+            TableAlign.Left -> "---"
+            TableAlign.Center -> ":---:"
+            TableAlign.Right -> "---:"
+        }
+        return if (marksHidden) d.length * metrics.spacePx else metrics.widthOfRendered(d)
+    }
+
+    /**
+     * 给一行补宽：`content` 返回「第 c 格渲染后的文本」与该格的**实测宽度**。
+     *
+     * 每列都补到同一个 [cellPitch] ⇒ **各列等宽**（差不超过一个空格的取整量）；
+     * 最后一列补到「整表恰好不超出 [totalPx]」，把余量留在行尾 —— 保证不折行。
+     */
+    fun padRow(content: (Int) -> Pair<String, Float>): List<String>? {
+        var cursor = metrics.pipePx + metrics.spacePx      // 第一格内容的起点
+        val out = ArrayList<String>(cols)
+        for (c in 0 until cols) {
+            val (text, w) = content(c)
+            if (w > cellPitch) return null                  // 塞不下，别硬排
+            // ⚠️ **向下取整**（不是四舍五入）：取整往上就会让整行右端越出目标宽，
+            //    而「越出」在正文里等于**折行** —— 折行后网格线按设计不再绘制，
+            //    用户看到的就是「列3 掉到第二行、表格像散了」（2026-12-22 定案）。
+            // 所有列（**含最后一列**）都补到同一个 cellPitch：
+            //   · 各列严格等宽（用户 2026-12-22：「你哪里看出一样宽的？」——之前末列
+            //     单独「填满到 total」会多出一格，看着就是最后一列更宽）；
+            //   · 整行上限 = 固定占位 + ΣcellPitch = totalPx ⇒ **恒不折行**。
+            val n = kotlin.math.floor((cellPitch - w) / metrics.spacePx).toInt().coerceAtLeast(0)
+            out += text + " ".repeat(n)
+            cursor += w + n * metrics.spacePx + 2f * metrics.spacePx + metrics.pipePx
+        }
+        return out
+    }
+
+    val paddedBody = ArrayList<List<String>>(body.size + 1)
+    body.forEach { row ->
+        val padded = padRow { c -> row[c].let { it to metrics.widthOfRendered(it) } } ?: return null
+        paddedBody += padded
+    }
+    val divider = padRow { c ->
+        val d = when (aligns.getOrElse(c) { TableAlign.Left }) {
+            TableAlign.Left -> "---"
+            TableAlign.Center -> ":---:"
+            TableAlign.Right -> "---:"
+        }
+        d to dividerWidth(c)
+    } ?: return null
+
+    val sb = StringBuilder()
+    paddedBody.forEachIndexed { i, row ->
+        // ⚠️ 行尾是 `…c2|`（竖线前**不留空格**）：那个空格也要占宽度预算，
+        //    去掉它等于把表格右边界再往右推一个空格（33px ≈ 0.8% 屏宽）。
+        //    GFM 不要求竖线两侧有空格，我们自己的 splitCells 也会 trim ⇒ 语义不变。
+        sb.append("| ").append(row.joinToString(" | ")).append("|\n")
+        if (i == 0) sb.append("| ").append(divider.joinToString(" | ")).append("|\n")
+    }
+    return sb.toString()
+}
+
+/**
+ * 按像素把全文里的表格重排一遍（只动空格，单元格内容与对齐信息都不变）。
+ *
+ * 与 [reflowTables] 的区别：宽度用**像素**算，而不是「单位」——
+ * 这样每一行的竖线才会落在同一组列边界上（老口径做不到，见文件末尾那段说明）。
+ * 某张表塞不下（有格子比它那一列还宽）时**保留原样**，绝不清掉内容。
+ */
+fun reflowTablesPx(
+    text: String,
+    totalPx: Float,
+    metrics: TablePxMetrics,
+    marksHidden: Boolean,
+): String {
+    if (totalPx <= 0f || metrics.spacePx <= 0f || !text.contains('|')) return text
+    // 从后往前替换：前面的区间偏移不受影响
+    val blocks = allTableRanges(text)
+        .mapNotNull { r -> findTableAt(text, r.first) }
+        .sortedByDescending { it.start }
+    var out = text
+    for (b in blocks) {
+        val rendered = renderTablePx(b.cells, b.aligns, totalPx, metrics, marksHidden) ?: continue
+        out = out.substring(0, b.start) + rendered.trimEnd('\n') + out.substring(b.end)
+    }
+    return out
+}
+
+/**
+ * 把全文表格**清成紧凑 Markdown**（只去掉补白空格，单元格内容与对齐都不动）。
+ *
+ * 为什么需要它：补宽空格是「表格宽度靠空格凑」那套方案的产物 —— 一个空格 33px，
+ * 列宽、列边界、折行全被它牵着走，怎么调都会在某个字体上走偏（2026-12-22 反复验证）。
+ * 现在表格改由**等分自绘**呈现（见 EditorScreen.drawTable），文本只需要是合法 Markdown，
+ * 于是把历史遗留的补白空格清掉即可 —— 文件更干净，也不再有任何「宽度估算」。
+ */
+fun compactTables(text: String): String {
+    if (!text.contains('|')) return text
+    val blocks = allTableRanges(text)
+        .mapNotNull { r -> findTableAt(text, r.first) }
+        .sortedByDescending { it.start }
+    var out = text
+    for (b in blocks) {
+        // targetUnits = 0：不补宽，只输出紧凑表格
+        val rendered = renderTable(b.cells, b.aligns).trimEnd('\n')
+        out = out.substring(0, b.start) + rendered + out.substring(b.end)
+    }
+    return out
+}
+
 
 /**
  * 把全文里的表格按 [targetUnits] **重排一遍**（只动空白，单元格内容与对齐信息都不变）。

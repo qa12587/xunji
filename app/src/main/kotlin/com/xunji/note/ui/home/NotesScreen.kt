@@ -134,13 +134,24 @@ fun NotesScreen(
     val scope = rememberCoroutineScope()
 
     var selection by remember { mutableStateOf<Set<String>>(emptySet()) }
+
     var menuExpanded by remember { mutableStateOf(false) }
-    var selectedFolderId by remember { mutableStateOf<String?>(null) }
-    // 主页的「标签」筛选：和文件夹筛选互斥（选了一个就把另一个清掉，避免两个条件叠一起
-    // 让用户看不懂为什么列表是空的）
-    var selectedTag by remember { mutableStateOf<String?>(null) }
-    var showTagFilterSheet by remember { mutableStateOf(false) }
+    // 初始值取**上次选中的文件夹**（见 AppSettings.homeFolderId 的说明）
+    var selectedFolderId by remember { mutableStateOf(settings.homeFolderId) }
     var showMoveSheet by remember { mutableStateOf(false) }
+    // 「移动到」面板里的**新建文件夹**（2026-12-24 用户：「加个新建文件夹」）：
+    // 以前要把笔记放进一个新文件夹，得先退出多选 → 去「文件夹管理」建 → 再回来移动。
+    // 现在在面板里直接建，建完顺手把这批笔记放进去。
+    var showNewFolder by remember { mutableStateOf(false) }
+    var newFolderName by remember { mutableStateOf("") }
+    /**
+     * 待确认的删除（id 列表）。
+     *
+     * 只在**关掉回收站**时才用得上 —— 那时 `deleteNote` 走的是 `purge`，
+     * 删掉就真没了；而主页这两条删除入口（左滑、多选）原先**都是直接执行、没有确认**。
+     * 回收站开着时不打断（反正能还原，多一次弹窗反而烦）。
+     */
+    var pendingDeleteIds by remember { mutableStateOf<List<String>>(emptyList()) }
     // 左滑「移动」只动这一条；为 null 时表示是多选批量移动
     var moveSingleId by remember { mutableStateOf<String?>(null) }
     // 多选「标签」：批量给选中的笔记打标签
@@ -161,15 +172,60 @@ fun NotesScreen(
     var dragOffsetX by remember { mutableStateOf(0f) }
     val chipStepPx = with(LocalDensity.current) { 92.dp.toPx() }
 
-    val folders = remember(foldersState) { foldersState.filter { !it.hidden }.sortedBy { it.order } }
+    // 主页那一排 chip 只显示**顶层**文件夹：多层级之后如果把所有层都摊上来，
+    // 横向那一条会被几十个 chip 塞满，反而找不到东西（层级在「设置 → 文件夹分组」里管）。
+    val folders = remember(foldersState) {
+        foldersState.filter { it.parentId == null && !it.hidden }.sortedBy { it.order }
+    }
+
+    /**
+     * 「全部」那颗 chip 被藏起来时，**默认落到第一个文件夹上**（2026-12-24 用户反馈）。
+     *
+     * 原来的问题：把「全部」藏了只是为了少一颗 chip，但选中状态仍是 `null`（＝全部），
+     * 于是列表照样摊着所有笔记 —— 连没归到任何文件夹的那些（比如那条坚果云）也在，
+     * 看着就像「隐藏了却什么都没变」。用户要的是：既然不显示「全部」，
+     * 那默认就该只看到某个文件夹里的东西。
+     *
+     * 顺带管两件边界：选中的文件夹被删除 / 被隐藏之后，选中状态要跟着纠正，
+     * 免得列表停在一个已经不存在的条件上（那样会一条都不显示）。
+     */
+    LaunchedEffect(settings.showAllChip, folders, selectedFolderId) {
+        val stillValid = selectedFolderId != null && folders.any { it.id == selectedFolderId }
+        when {
+            stillValid -> Unit
+            // 「全部」不显示、且有文件夹 → 落到第一个文件夹
+            !settings.showAllChip && folders.isNotEmpty() -> selectedFolderId = folders.first().id
+            // 其余情况（「全部」显示着，或一个文件夹都没有）→ 回到「全部」
+            else -> selectedFolderId = null
+        }
+    }
+    // 选中项一变就记进设置 —— 下次再进这一页（含从笔记返回）沿用同一个文件夹，
+    // 不会再被上面的兜底规则顶成「第一个」（2026-12-26 用户反馈的那条）。
+    LaunchedEffect(selectedFolderId) {
+        if (settings.homeFolderId != selectedFolderId) {
+            repo.updateSettings { it.copy(homeFolderId = selectedFolderId) }
+        }
+    }
+    // 选中某个文件夹时，把它的**所有子孙**也一起算进来 ——
+    // 否则点「工作」只能看到直接放在「工作」里的笔记，子文件夹里的像凭空消失。
+    val selectedFolderIds = remember(foldersState, selectedFolderId) {
+        selectedFolderId?.let { id ->
+            val all = foldersState
+            val ids = ArrayList<String>()
+            fun walk(p: String) {
+                all.filter { it.parentId == p }.forEach { ids += it.id; walk(it.id) }
+            }
+            walk(id)
+            ids + id
+        }
+    }
 
     val visible = remember(
         notes, settings.sortMode, settings.sortDescending, settings.filterMode,
-        selectedFolderId, selectedTag,
+        selectedFolderId, selectedFolderIds,
     ) {
         val base = notes.filter { !it.isDeleted && !it.archived }
-            .filter { selectedFolderId == null || it.folderId == selectedFolderId }
-            .filter { selectedTag == null || selectedTag in it.tags }
+            .filter { selectedFolderIds == null || it.folderId in selectedFolderIds }
         val filtered = when (settings.filterMode) {
             1 -> base.filter { it.pinned }
             2 -> base.filter { it.starred }
@@ -295,6 +351,7 @@ fun NotesScreen(
                                     onUpdate = { transform -> repo.updateSettings(transform) },
                                     onOpenSettings = { nav.push(Route.Settings) },
                                     onOpenTimeline = { nav.push(Route.Timeline) },
+
                                 )
                             }
                         }
@@ -360,30 +417,17 @@ fun NotesScreen(
                             if (settings.showAllChip || folders.isEmpty()) {
                                 CategoryChip(
                                     label = "全部",
-                                    selected = selectedFolderId == null && selectedTag == null,
-                                    onClick = {
-                                        selectedFolderId = null
-                                        selectedTag = null
-                                    },
+                                    selected = selectedFolderId == null,
+                                    onClick = { selectedFolderId = null },
                                 )
                             }
-
-                            // 标签筛选入口：选了标签就显示「#标签名」，点一下能换/清
-                            CategoryChip(
-                                label = selectedTag?.let { "#$it" } ?: "标签",
-                                selected = selectedTag != null,
-                                onClick = { showTagFilterSheet = true },
-                            )
 
                             folders.forEach { folder ->
                                 val isDragging = draggingFolderId == folder.id
                                 CategoryChip(
                                     label = folder.name,
                                     selected = selectedFolderId == folder.id,
-                                    onClick = {
-                                        selectedFolderId = folder.id
-                                        selectedTag = null
-                                    },
+                                    onClick = { selectedFolderId = folder.id },
                                     modifier = Modifier
                                         .offset { IntOffset(if (isDragging) dragOffsetX.roundToInt() else 0, 0) }
                                         .zIndex(if (isDragging) 1f else 0f)
@@ -533,15 +577,14 @@ fun NotesScreen(
                         selection = emptySet()
                     },
                     onDelete = {
-                        selection.forEach { repo.deleteNote(it) }
-                        showSnackbar(
-                            if (settings.useTrash) {
-                                "已移到回收站 ${selection.size} 条"
-                            } else {
-                                "已删除 ${selection.size} 条"
-                            },
-                        )
-                        selection = emptySet()
+                        if (settings.useTrash) {
+                            selection.forEach { repo.deleteNote(it) }
+                            showSnackbar("已移到回收站 ${selection.size} 条")
+                            selection = emptySet()
+                        } else {
+                            // 没有回收站兜底 → 先确认（见 pendingDeleteIds 的说明）
+                            pendingDeleteIds = selection.toList()
+                        }
                     },
                 )
             }
@@ -551,7 +594,13 @@ fun NotesScreen(
             FloatingActionButton(
                 onClick = {
                     val kind = if (settings.defaultNewKind == 1) NoteKind.Todo else NoteKind.Text
-                    val note = repo.createNote(kind = kind)
+                    // ⚠️ **带上当前筛选的文件夹**（2026-12-26 用户：「正好在娱乐，
+                    //    那书签就保存在娱乐而不是全部」）：
+                    //    正在按「娱乐」筛选时新建，笔记直接落进「娱乐」——
+                    //    否则新建完它当场从列表里消失（当前筛选看不到「无文件夹」的它），
+                    //    看着就像「没建上」。选着「全部」时 selectedFolderId 为 null，
+                    //    新笔记自然不归任何文件夹，符合「全部」的含义。
+                    val note = repo.createNote(kind = kind, folderId = selectedFolderId)
                     // 标成草稿：如果进去什么都没写就返回，退出时会被丢掉
                     repo.markDraft(note.id)
                     nav.push(Route.Editor(note.id))
@@ -565,46 +614,6 @@ fun NotesScreen(
             }
         },
     ) { padding ->
-        // —— 主页「标签」筛选面板 ——
-        XunjiBottomSheet(
-            show = showTagFilterSheet,
-            onDismissRequest = { showTagFilterSheet = false },
-            title = "按标签筛选",
-            insideMargin = DpSize(0.dp, 0.dp),
-        ) {
-            val allTags = remember(notes) {
-                notes.asSequence()
-                    .filter { !it.isDeleted && !it.archived }
-                    .flatMap { it.tags.asSequence() }
-                    .distinct()
-                    .sorted()
-                    .toList()
-            }
-            Column(modifier = Modifier.padding(horizontal = 4.dp)) {
-                SettingsCard {
-                    BasicComponent(
-                        title = "全部标签（不筛选）",
-                        onClick = {
-                            selectedTag = null
-                            showTagFilterSheet = false
-                        },
-                    )
-                    allTags.forEach { tag ->
-                        BasicComponent(
-                            title = "#$tag",
-                            summary = "${notes.count { !it.isDeleted && !it.archived && tag in it.tags }} 条笔记",
-                            onClick = {
-                                selectedTag = tag
-                                selectedFolderId = null
-                                showTagFilterSheet = false
-                            },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-        }
-
         XunjiBottomSheet(
             show = showMoveSheet,
             onDismissRequest = {
@@ -619,13 +628,30 @@ fun NotesScreen(
             Column(modifier = Modifier.padding(horizontal = 4.dp)) {
                 SettingsCard {
                     BasicComponent(
-                        title = "无文件夹",
+                        // 文案（2026-12-26 用户定）：「无文件夹」→「全部」。
+                        // 行为没变：把这批笔记移出所有文件夹（＝回到「全部」那一档）。
+                        title = "全部",
                         onClick = {
                             movingIds.forEach { repo.setFolder(it, null) }
                             showSnackbar("已移出文件夹 ${movingIds.size} 条")
                             selection = emptySet()
                             moveSingleId = null
                             showMoveSheet = false
+                        },
+                    )
+                    // 新建文件夹：面板保持打开，弹输入框（弹层在根 Scaffold 的宿主里，
+                    // 层级高于这个底部面板），建完顺手把这批笔记放进去。
+                    // ⚠️ 刻意**不先关面板** —— 一关就会把 moveSingleId 清掉，
+                    //    单条左滑移动那条路就丢了目标（面板与对话框同时存在是安全的）。
+                    BasicComponent(
+                        // ⚠️ **不带图标**（2026-12-26 用户：「排版不行」）：
+                        //    这个面板里其余各行都是纯文字左对齐，只有这一行挂了个图标 ——
+                        //    文字被图标推右一格，整列看着就是歪的。统一成纯文字。
+                        // 文案（2026-12-26 用户定）：「新建文件夹」→「新建」。
+                        title = "新建",
+                        onClick = {
+                            newFolderName = ""
+                            showNewFolder = true
                         },
                     )
                     folders.forEach { folder ->
@@ -642,6 +668,68 @@ fun NotesScreen(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
+            }
+        }
+
+        // —— 新建文件夹（从「移动到」面板里进来）——
+        XunjiDialog(
+            show = showNewFolder,
+            title = "新建文件夹",
+            summary = "建好后会把选中的笔记直接放进去",
+            onDismissRequest = { showNewFolder = false },
+        ) {
+            Column {
+                TextField(
+                    value = newFolderName,
+                    onValueChange = { newFolderName = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = "文件夹名称",
+                )
+                ConfirmButtons(
+                    confirmText = "创建并移动",
+                    onConfirm = {
+                        val name = newFolderName.trim()
+                        val ids = moveSingleId?.let { setOf(it) } ?: selection
+                        if (name.isNotEmpty()) {
+                            val folder = repo.createFolder(name)
+                            ids.forEach { repo.setFolder(it, folder.id) }
+                            showSnackbar("已新建「$name」并放入 ${ids.size} 条")
+                        }
+                        newFolderName = ""
+                        showNewFolder = false
+                        showMoveSheet = false
+                        moveSingleId = null
+                        selection = emptySet()
+                    },
+                    onCancel = { showNewFolder = false },
+                )
+            }
+        }
+
+        // —— 删除确认（只在关掉回收站时出现）——
+        if (pendingDeleteIds.isNotEmpty()) {
+            XunjiDialog(
+                show = true,
+                title = if (pendingDeleteIds.size == 1) {
+                    "删除这条笔记？"
+                } else {
+                    "删除这 ${pendingDeleteIds.size} 条笔记？"
+                },
+                summary = "回收站已关闭，删掉就无法恢复了",
+                onDismissRequest = { pendingDeleteIds = emptyList() },
+            ) {
+                ConfirmButtons(
+                    confirmText = "删除",
+                    onConfirm = {
+                        val ids = pendingDeleteIds
+                        ids.forEach { repo.deleteNote(it) }
+                        showSnackbar("已删除 ${ids.size} 条")
+                        selection = emptySet()
+                        pendingDeleteIds = emptyList()
+                    },
+                    onCancel = { pendingDeleteIds = emptyList() },
+                )
             }
         }
 
@@ -782,8 +870,11 @@ fun NotesScreen(
                 .nestedScroll(privatePullConnection)
                 // 下拉时整片内容跟着手指走（小米那种：下面跟着一起动）
                 .graphicsLayer { translationY = appliedOffset },
-            // 用 contentPadding 留出顶栏高度，这样列表能滚到顶栏后面，模糊带才有东西可糊
-            contentPadding = PaddingValues(top = padding.calculateTopPadding() + 18.dp),
+            // 用 contentPadding 留出顶栏高度，这样列表能滚到顶栏后面，模糊带才有东西可糊。
+            // ⚠️ 那点额外量从 18 → **8dp**（2026-12-26 用户：「下面的卡片离上面的有点距离改下」）：
+            //    分类条（chip）到底下第一张卡片的间距原来是「顶栏内末尾 6dp + 这里 18dp」= 24dp，
+            //    在主页上看着空了一截。现在合计 14dp —— 还是留了一点呼吸，但不再显空。
+            contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp),
         ) {
             if (settings.listMode == 0) {
                 noteGridItems(
@@ -823,8 +914,12 @@ fun NotesScreen(
                         showMoveSheet = true
                     },
                     onDeleteNote = { note: Note ->
-                        repo.deleteNote(note.id)
-                        showSnackbar(if (settings.useTrash) "已移到回收站" else "已删除")
+                        if (settings.useTrash) {
+                            repo.deleteNote(note.id)
+                            showSnackbar("已移到回收站")
+                        } else {
+                            pendingDeleteIds = listOf(note.id)
+                        }
                     },
                 )
             } else {
@@ -850,10 +945,12 @@ fun NotesScreen(
                         showMoveSheet = true
                     },
                     onDeleteNote = { note: Note ->
-                        repo.deleteNote(note.id)
-                        showSnackbar(
-                            if (settings.useTrash) "已移到回收站" else "已删除",
-                        )
+                        if (settings.useTrash) {
+                            repo.deleteNote(note.id)
+                            showSnackbar("已移到回收站")
+                        } else {
+                            pendingDeleteIds = listOf(note.id)
+                        }
                     },
                 )
             }

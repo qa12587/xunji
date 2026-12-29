@@ -146,7 +146,11 @@ fun SearchScreen(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    top = padding.calculateTopPadding() + 76.dp,
+                    // 2026-12-22 用户：「和搜索框间隔有点远」——
+                    // 搜索框占位 = 6dp（自身外距）+ 45dp（InputField 最小高）= 51dp，
+                    // 原来列表留 76dp ⇒ 中间空了 25dp，外加范围那行的 8dp 外距，
+                    // 一共 33dp 的缝。现在 76 → **62dp**，缝收到 15dp 左右。
+                    top = padding.calculateTopPadding() + 62.dp,
                     bottom = 24.dp,
                 ),
             ) {
@@ -156,7 +160,7 @@ fun SearchScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             scopeLabels.forEachIndexed { index, label ->
@@ -264,6 +268,10 @@ fun SearchScreen(
                     .fillMaxWidth()
                     .padding(top = padding.calculateTopPadding() + 6.dp, start = 16.dp, end = 16.dp)
                     .focusRequester(focusRequester),
+                // 底色跟主页那个常驻搜索框**一模一样**（surfaceVariant）：miuix InputField
+                // 默认铺的是 surfaceContainerHigh（浅灰 0xFFEDEDF1），而主页那颗是白 ——
+                // 两处并排一看就是两个色（2026-12-22 用户：「里面的搜索框为啥颜色和外面的不同」）。
+                color = MiuixTheme.colorScheme.surfaceVariant,
                 label = when (scope) {
                     1 -> "搜索标题"
                     2 -> "搜索正文与清单"

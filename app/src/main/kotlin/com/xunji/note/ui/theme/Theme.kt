@@ -227,7 +227,8 @@ fun XunjiTheme(
     colorMode: Int = 0,
     keyColorIndex: Int = 1,
     fontScale: Float = 1f,
-    appMaterial: String = XunjiMaterial.BEST,
+    // 默认跟 AppSettings.appMaterial 一致：「无材质」（用户 2026-12-21 定）
+    appMaterial: String = XunjiMaterial.NONE,
     progressiveBlurStyle: Boolean = true,
     hideSmallText: Boolean = false,
     hiddenSmallTextSpots: List<Int> = listOf(0, 1, 2),

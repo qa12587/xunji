@@ -1,5 +1,6 @@
 package com.xunji.note.ui.components
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -51,6 +52,12 @@ object XunjiBar {
  * 材质档 → [XunjiMaterial.barFill] / [XunjiMaterial.barTone]，再补一圈发丝描边
  * （主底栏悬浮态就是这么做的）。
  *
+ * ⚠️ 描边必须**跟着材质档走**（2026-12-21 用户指出「圈中的地方材质都随底栏」）：
+ *   主底栏在有材质时用玻璃渐变边（[barEdgeStroke]），无材质 / 降级时用实心细描边
+ *   （[solidBarStroke]）。这里以前**无条件**用玻璃渐变边，于是无材质档下
+ *   编辑器底栏 / 弹层菜单跟主底栏并排一放就看得出两套观感。
+ *   现在两边完全同一个口径：同一个 fill / tone / backdrop 修，同一套描边。
+ *
  * 各条栏只管调用它，不要自己传 fill / tone / fallbackColor —— 那样迟早又跑偏。
  */
 @Composable
@@ -60,9 +67,12 @@ fun Modifier.xunjiBarSurface(
 ): Modifier {
     val dark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val shape = RoundedCornerShape(corner)
-    return this
+    val level = LocalXunjiMaterialLevel.current
+    // 绘制期 lambda 里不能读 CompositionLocal，这里先算好
+    val glassOn = XunjiMaterial.enabled(level) && backdrop != null
+    var m = this
         .xunjiGlass(
-            level = LocalXunjiMaterialLevel.current,
+            level = level,
             shape = shape,
             cornerRadius = corner,
             fallbackColor = solidContainerColor(dark),
@@ -70,7 +80,12 @@ fun Modifier.xunjiBarSurface(
             fill = XunjiMaterial.barFill,
             tone = XunjiMaterial.barTone,
         )
-        .edgeStroke(shape = shape, stroke = barEdgeStroke(dark))
+    m = if (glassOn) {
+        m.edgeStroke(shape = shape, stroke = barEdgeStroke(dark))
+    } else {
+        m.border(1.dp, solidBarStroke(), shape)
+    }
+    return m
 }
 
 /** 无材质档下的兜底底色（跟主底栏同一份）。 */

@@ -60,11 +60,16 @@ object XunjiMaterial {
     /** 每条玻璃实例一份独立 shader key（上游注册表是进程级缓存，共用 key 会串 uniform）。 */
     private val keySeq = AtomicInteger(0)
 
+    /**
+     * 材质档的顺序 = 下拉列表里显示的顺序。**「无材质」排在最上面（默认档）**——
+     * 用户 2026-12-21 明确要求：「把无材质移动到最上面，默认这个」。
+     * 所以这里的顺序与 [com.xunji.note.data.AppSettings.appMaterial] 的默认值要一致。
+     */
     fun entries(): List<Pair<String, String>> = listOf(
+        NONE to "无材质",
         BEST to "柔光玻璃",
         LIQUID to "液态玻璃",
         BALANCED to "清透磨砂",
-        NONE to "无材质",
     )
 
     fun labels(): List<String> = entries().map { it.second }
@@ -190,6 +195,11 @@ val LocalUseCouiBlur = compositionLocalOf { false }
  *
  *  - 柔光 / 液态：走自定义 AGSL 玻璃体（折射 + 边光），可选液态位移场；
  *  - 清透磨砂：标准高斯模糊 + 半透明罩色（不需要着色器）。
+ *
+ * @param force **强制沉浸**：材质档关掉（选了「无材质」）或已降级 / 走进安全模式时，
+ *   也不退回实色，直接用「清透磨砂」那套固定参数出玻璃。
+ *   目前只有「关于」页的卡片要它 —— 那几块衬着一整片流光渐变，退回实色白块会把渐变压死
+ *   （用户原话：「这个卡片不要随材质，永远都是沉浸模式」「不要随底栏，直接沉浸」）。
  */
 @Composable
 fun Modifier.xunjiGlass(
@@ -201,14 +211,48 @@ fun Modifier.xunjiGlass(
     fill: GlassFill = ThemeFill,
     tone: GlassTone = BrightTone,
     blurOverrideDp: Dp? = null,
+    force: Boolean = false,
+    /**
+     * **强制走「磨砂」路径**（标准模糊 + 罩色，不编译任何自定义着色器）。
+     *
+     * 用途：绘制尺寸可能为 0 的那一帧（比如刚弹出的浮动卡片）—— 自定义 AGSL 玻璃体里
+     * 按尺寸做除法，尺寸为 0 会得到 NaN/Inf，部分驱动遇 NaN 直接 abort，
+     * 而 turn/catch 拦不住原生崩溃。磨砂这条路径没有自定义着色器，永远不会这样死。
+     */
+    forceFrosted: Boolean = false,
 ): Modifier {
     val dark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val normalized = XunjiMaterial.normalize(level)
-    if (!XunjiMaterial.enabled(level) || backdrop == null) {
+    if (backdrop == null || (!XunjiMaterial.enabled(level) && !force)) {
         return this.clip(shape).background(fallbackColor)
     }
 
-    val useAgs = (normalized == XunjiMaterial.BEST || normalized == XunjiMaterial.LIQUID) &&
+    // ⚠️ 「永远沉浸」的关键就在这一支：材质档不可用时，这里**不能**直接 fallback，
+    //    否则调用方传了 force 也白搭 —— 卡片照旧是实色白块（用户截图里那样）。
+    //    走标准高斯模糊 + 半透明罩色（12dp，跟「面板」档一个口径），
+    //    刻意**不碰**自定义 AGSL 着色器：降级 / 安全模式十有八九就是它惹的祸。
+    if (!XunjiMaterial.enabled(level)) {
+        val forcedBlurPx = with(LocalDensity.current) { 12.dp.toPx() }
+        val veil = remember(dark) { XunjiMaterial.veil(dark) }
+        val forcedEffects: GlassEffectScope.() -> Unit = remember(forcedBlurPx) {
+            guardedEffects("强制沉浸") {
+                padding = maxOf(padding, forcedBlurPx)
+                blur(forcedBlurPx, TileMode.Mirror)
+            }
+        }
+        val forcedSurface: DrawScope.() -> Unit = remember(veil) { { drawRect(veil) } }
+        return this.clip(shape)
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { shape },
+                shadow = null,
+                effects = forcedEffects,
+                onDrawSurface = forcedSurface,
+            )
+    }
+
+    val useAgs = !forceFrosted &&
+        (normalized == XunjiMaterial.BEST || normalized == XunjiMaterial.LIQUID) &&
         GlassSafety.glassCapable()
     val blurDp = blurOverrideDp ?: XunjiMaterial.blurDp(normalized).dp
     val blurPx = with(LocalDensity.current) { blurDp.toPx() }
@@ -221,6 +265,10 @@ fun Modifier.xunjiGlass(
         val key = remember { XunjiMaterial.nextKey("XunjiGlass") }
         val effects: GlassEffectScope.() -> Unit = remember(style, blurPx, cornerPx, key) {
             guardedEffects("玻璃体") {
+                // ⚠️ **尺寸为 0 的帧直接不画**：着色器里按尺寸做除法会得到 NaN/Inf，
+                //    部分驱动遇 NaN 直接 abort —— 那是原生崩溃，guardedEffects 也拦不住。
+                //    这一帧本来什么都看不见，跳过它零损失，却能挡住「一弹出就闪退」这类问题。
+                if (size.width <= 0f || size.height <= 0f) return@guardedEffects
                 if (blurPx > 0f) blur(blurPx, TileMode.Mirror)
                 padding = 0f
                 runtimeShaderEffect(key, SOFT_GLASS_LIVE_SHADER, "content") {
@@ -259,19 +307,31 @@ fun Modifier.xunjiGlass(
 
 /** 底部弹层的玻璃面板（贴着屏幕底边，只有上面两角带圆角）。 */
 @Composable
-fun xunjiGlassSheetSurface(cornerRadius: Dp, isOverscroll: Boolean): Modifier {
+fun xunjiGlassSheetSurface(
+    cornerRadius: Dp,
+    isOverscroll: Boolean,
+    /** 四角都圆 —— 面板窄成一张**浮动卡片**时用（默认 false = 底部弹层那种「只圆上两角」）。 */
+    allCorners: Boolean = false,
+    /** 强制走磨砂路径（见 [xunjiGlass] 里 forceFrosted 的说明）。 */
+    forceFrosted: Boolean = false,
+): Modifier {
     val level = XunjiMaterial.current
     val fallback = MiuixTheme.colorScheme.surface
     if (isOverscroll) return Modifier.clip(RoundedCornerShape(0.dp)).background(fallback)
     return Modifier.xunjiGlass(
         level = level,
-        shape = RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius),
+        shape = if (allCorners) {
+            RoundedCornerShape(cornerRadius)
+        } else {
+            RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
+        },
         cornerRadius = cornerRadius,
         fallbackColor = fallback,
         backdrop = LocalPageBackdrop.current,
         fill = XunjiMaterial.sheetFill,
         tone = XunjiMaterial.barTone,
         blurOverrideDp = XunjiMaterial.sheetBlurDp(level).dp,
+        forceFrosted = forceFrosted,
     )
 }
 

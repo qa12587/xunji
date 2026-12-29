@@ -54,6 +54,12 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import com.xunji.note.ui.components.LocalXunjiHaptics
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
+// miuix 官方模糊（「直接沉浸」档用；与上面 softglass 那个 LayerBackdrop 是两个类型，故起别名）
+import top.yukonga.miuix.kmp.blur.BlendColorEntry
+import top.yukonga.miuix.kmp.blur.BlurBlendMode
+import top.yukonga.miuix.kmp.blur.BlurDefaults
+import top.yukonga.miuix.kmp.blur.LayerBackdrop as MiuixLayerBackdrop
+import top.yukonga.miuix.kmp.blur.textureBlur
 import com.xunji.note.ui.material.LocalXunjiMaterialLevel
 import com.xunji.note.ui.material.XunjiMaterial
 import com.xunji.note.ui.material.xunjiGlass
@@ -114,6 +120,17 @@ fun SettingsCard(
      * （用户原话：「这个卡片不要随材质，永远都是沉浸模式」）。
      */
     alwaysGlass: Boolean = false,
+    /**
+     * **「直接沉浸」档**：完全不看材质档，改用 miuix 官方 [textureBlur] 出玻璃。
+     *
+     * 为什么要它（2026-12-21 用户给参考图 + 参考实现）：
+     * 关于页那几块卡衬着一整片流光，「随材质档」的结果是档位一降级就变成实色白块、
+     * 把流光压死（用户原话：「不要随底栏，直接沉浸」「要像这样才行」）。
+     * 参数照抄 Sakura-TWT/JMComicX 的 AboutScreens.kt：底色透明、只压一层很淡的
+     * surfaceContainer 罩色（浅色 0.18 / 深色 0.25），模糊半径 64 / 72，
+     * 于是背后的流光能真正透过来 —— 这才是那张参考图的观感。
+     */
+    immersiveBackdrop: MiuixLayerBackdrop? = null,
     horizontalMargin: Dp = CardMetrics.HorizontalMargin,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -136,7 +153,36 @@ fun SettingsCard(
         .fillMaxWidth()
         .padding(horizontal = horizontalMargin, vertical = CardMetrics.VerticalMargin)
 
-    // 无材质档 / 降级后退回实色卡片 —— 除非调用方要求「永远沉浸」（alwaysGlass）
+    // —— 「直接沉浸」档：绕过材质档，走 miuix 官方 textureBlur（见 immersiveBackdrop 的参数说明）——
+    // 底色**不铺**（卡片自己透明），罩色由 textureBlur 的混合层负责 —— 这正是参考实现的做法，
+    // 两处都铺色就会叠成一层厚白，流光又透不过来了。
+    if (immersiveBackdrop != null) {
+        Column(
+            modifier = base.textureBlur(
+                backdrop = immersiveBackdrop,
+                shape = shape,
+                blurRadius = if (dark) 72f else 64f,
+                noiseCoefficient = BlurDefaults.NoiseCoefficient,
+                colors = BlurDefaults.blurColors(
+                    blendColors = listOf(
+                        BlendColorEntry(
+                            MiuixTheme.colorScheme.surfaceContainer.copy(
+                                alpha = if (dark) 0.25f else 0.18f,
+                            ),
+                            BlurBlendMode.SrcOver,
+                        ),
+                    ),
+                ),
+                enabled = true,
+            ),
+            content = content,
+        )
+        return
+    }
+
+    // 无材质档 / 降级后退回实色卡片 —— 除非调用方要求「永远沉浸」（alwaysGlass）：
+    // 那种情况直接把 force 透下去，让 xunjiGlass 走它自己那支强制玻璃
+    // （否则卡片传了 alwaysGlass 也照旧是实色白块，见 XunjiMaterial.xunjiGlass 里的注释）。
     val useGlass = glassBackdrop != null && (alwaysGlass || XunjiMaterial.enabled(materialLevel))
     Column(
         modifier = if (useGlass) {
@@ -147,6 +193,7 @@ fun SettingsCard(
                 fallbackColor = cardColor,
                 backdrop = glassBackdrop,
                 blurOverrideDp = XunjiMaterial.panelBlurDp(materialLevel).dp,
+                force = alwaysGlass,
             )
         } else {
             base

@@ -118,6 +118,9 @@ object AppLog {
     private val fullFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA)
 
     /** 崩溃报告文件名里的时间戳（文件名不能带冒号）。 */
+    /** 崩溃探针的文件名（放应用外部目录，逐行 fsync，崩了也不丢）。 */
+    private const val TRACE_FILE = "trace.txt"
+
     private val STAMP_FORMAT = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.CHINA)
 
     private val _entries = MutableStateFlow<List<LogEntry>>(emptyList())
@@ -340,6 +343,20 @@ object AppLog {
      * 只保留最近 [MAX_CRASH_FILES] 份：每次崩溃都写，不清会越堆越多。
      */
     private fun writeCrashToDownloads(context: android.content.Context, text: String) {
+        // 2026-12-21（应急取证）：除了 Download，**再写一份到应用自己的外部目录**
+        // `/storage/emulated/0/Android/data/com.xunji.note/files/crash/`。
+        // 为什么：Download 那份走 MediaStore，写入失败（或被用户的文件管理器移走）就查不到了；
+        // 而外部目录这份是普通文件写入，更稳，也让「帮忙排查的人」能直接读到。
+        runCatching {
+            val dir = java.io.File(context.getExternalFilesDir(null), "crash")
+            if (dir.exists() || dir.mkdirs()) {
+                val f = java.io.File(dir, "crash-${System.currentTimeMillis()}.txt")
+                f.writeText(text)
+                // 只留最近 5 份
+                dir.listFiles()?.sortedByDescending { it.lastModified() }
+                    ?.drop(5)?.forEach { it.delete() }
+            }
+        }
         val name = "xunji-crash-" + STAMP_FORMAT.format(Date()) + ".txt"
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
@@ -353,6 +370,79 @@ object AppLog {
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return
         resolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
         pruneDownloadCrashes(resolver)
+    }
+
+    // ──────────────────────────────────────────────────────────────────────
+    // 关于「逐行探针」（2026-12-23 加、2026-12-24 撤）：
+    // 排查「长文本一进编辑器就闪退」时，这里曾有一套写 `Download/xunji-trace/` 的落盘探针
+    // （native abort 没有 Java 堆栈，只能靠「崩溃点 = 文件最后一行」定位）。
+    // 真因已定案并修掉（采样层没裁边界 → 录制缓冲随正文长度涨 → 采样方建纹理时 native 分配失败，
+    // 见 XunjiPage / XunjiApp 的 clipToBounds 注释），探针随之撤除 ——
+    // 它每写一行都要 fsync，正常使用时纯属白耗。
+    // 需要再看崩溃现场时，请走 [dumpDiag]（低频、只在导出等关键路径调用）。
+    // ──────────────────────────────────────────────────────────────────────
+
+    /**
+     * **写一份诊断到 `Download/xunji-diag/`**（2026-12-22）。
+     *
+     * 用途：导出长图 / 导出 HTML·PDF 这类「点了没反应」的功能，出问题时需要留下证据 ——
+     * 应用内部的 log.txt 读不到（权限），所以把关键中间值直接写到公共目录。
+     * 只保留最近 20 份，不会越堆越多。
+     */
+    fun dumpDiag(name: String, text: String) {
+        val app = appContext ?: return
+        runCatching {
+            val dir = File(app.getExternalFilesDir(null), "diag")
+            if (dir.exists() || dir.mkdirs()) {
+                File(dir, "$name-${System.currentTimeMillis()}.txt").writeText(text)
+                dir.listFiles()?.sortedByDescending { it.lastModified() }
+                    ?.drop(20)?.forEach { it.delete() }
+            }
+        }
+        runCatching {
+            val fileName = "xunji-diag-" + name + "-" + STAMP_FORMAT.format(Date()) + ".txt"
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                put(
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS + "/xunji-diag",
+                )
+            }
+            val resolver = app.contentResolver
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: return@runCatching
+            resolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+        }
+    }
+
+    /**
+     * **临时诊断（2026-12-22）**：把一段文本写到 `Download/xunji-table/` 与应用的
+     * `files/table/`，用于给「排表数值」取证 —— 内部 log.txt 读不到，这样最省事。
+     */
+    fun dumpTableDiag(text: String) {
+        val app = appContext ?: return
+        runCatching {
+            val dir = File(app.getExternalFilesDir(null), "table")
+            if (dir.exists() || dir.mkdirs()) {
+                File(dir, "table-${System.currentTimeMillis()}.txt").writeText(text)
+                dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(5)?.forEach { it.delete() }
+            }
+        }
+        runCatching {
+            val name = "xunji-table-" + STAMP_FORMAT.format(Date()) + ".txt"
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                put(
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS + "/xunji-table",
+                )
+            }
+            val resolver = app.contentResolver
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return@runCatching
+            resolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+        }
     }
 
     /** 清掉 Download 里旧的崩溃报告，只留最近几份。 */

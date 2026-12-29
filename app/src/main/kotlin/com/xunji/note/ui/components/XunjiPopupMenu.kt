@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,11 +19,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -79,8 +84,23 @@ fun XunjiPopupMenu(
      * 正文只到 150.8dp（含图标与内距），原来 200dp 右边空着 49dp，用户反馈「太宽了」。
      */
     width: Dp = 168.dp,
-    /** 最大高度：超了内部可拖（**不画滚动条**）。 */
-    maxHeight: Dp = 460.dp,
+    /**
+     * 最大高度：超了就**上下滑动**看（**不画滚动条** —— 用户以前明确要求去掉那条灰条）。
+     *
+     * 2026-12-23 用户：「这页面太长了，像第二像底栏一样滑动显示，是上下滑动不是左右滑动，
+     * 形态还是原来样子」。原先写死 460dp，菜单项一多就正好在里面铺满，
+     * 看着像"已经到头"，其实下面还有 —— 现在按**屏幕可视高度的 62%** 算（上限 460dp）：
+     * 矮屏更早开始滑、高屏也不至于长得离谱。
+     */
+    maxHeight: Dp = Dp.Unspecified,
+    /**
+     * **最多显示几行**（2026-12-24 用户定的口径）。
+     *
+     * 超出的部分上下滑动看。默认 7 —— 用户原话：「这页面最多显示七个，
+     * 移到回收站排第七个，其他的上下滑动显示」。7 行 ≈ 358dp，
+     * 比原来那套「屏幕 62%、上限 460dp」（能铺 9 行）短一截，菜单不至于顶到屏幕中间。
+     */
+    maxRows: Int = 7,
     /** 离锚点按钮底部的间距。 */
     gap: Dp = 6.dp,
     content: @Composable ColumnScope.() -> Unit,
@@ -108,28 +128,67 @@ fun XunjiPopupMenu(
         }
     }
 
+    // 实际用的最大高度：调用方没指定就按「行数」算（见 maxRows 的说明）。
+    // 一行 ≈ 46dp（图标 22dp + 上下各 12dp 内距 + 主文字行高），
+    // 再加上 Column 自己上下各 4dp 的内距、以及底部那一条 6dp 的「露出边」
+    // —— 7 行就是 336dp（见下面 MENU_ROW_H / MENU_PEEK 的说明）。
+    val screenH = LocalConfiguration.current.screenHeightDp.dp
+    val limit = if (maxHeight == Dp.Unspecified) {
+        // 矮屏仍然要让位：取「行数高度」与「屏幕 62%」里更小的那个。
+        // 多加一条 [MENU_PEEK]（6dp）：让第 8 行**只露出一个上边缘**，
+        // 由底部那条渐隐柔化 —— 这才是「下面还有内容」该有的提示，
+        // 而不是把一整行切一半、半截灰字杵在那里（用户截图里的那一幕）。
+        minOf(MENU_ROW_H * maxRows + MENU_PAD_V * 2 + MENU_PEEK, screenH * 0.62f)
+    } else {
+        maxHeight
+    }
+    val scroll = rememberScrollState()
+
     Popup(
         popupPositionProvider = provider,
         onDismissRequest = onDismissRequest,
         // focusable：点卡片外面收起、按返回键收起，都靠它
         properties = PopupProperties(focusable = true),
     ) {
+        Box {
         Column(
             modifier = modifier
-                // 先裁形 + 铺底 + 描边（这属于「固定的卡片」，不跟着内容滚）
-                .clip(RoundedCornerShape(20.dp))
-                .background(MiuixTheme.colorScheme.surfaceContainer)
-                // 和主页菜单、主底栏同一套「不投影、只描边」：卡片与笔记卡片同为纯白，
-                // 没有这圈边会跟下面的白卡连成一片
-                .border(1.dp, solidBarStroke(), RoundedCornerShape(20.dp))
                 .width(width)
-                .heightIn(max = maxHeight)
+                .heightIn(max = limit)
+                // —— 表面：**跟主底栏同一套材质**（2026-12-21 用户：「圈中的地方材质都随底栏」）——
+                // 以前这里是自己铺 surfaceContainer + solidBarStroke，主底栏一开玻璃就两套观感。
+                // 现在统一走 xunjiBarSurface（底栏那个 fill / tone / 描边口径的唯一出处），
+                // 采样源取应用根提供的页面层（弹层与卡片都采它，见 LocalPageBackdrop）。
+                .xunjiBarSurface(LocalPageBackdrop.current, corner = 20.dp)
                 // ⚠️ 最朴素的 verticalScroll，**不挂 verticalScrollBar** ——
                 // 用户明确要求「下滑条去掉」。内容超高时仍然能拖，只是不画那条灰条。
-                .verticalScroll(rememberScrollState())
+                // 2026-12-23：scrollState 提到外面 remember（下面那条渐隐要读它能不能继续滑）
+                .verticalScroll(scroll)
                 .padding(vertical = 4.dp),
             content = content,
         )
+            // 还能继续往下滑 → 底部压一条渐隐（同底栏右端那套手法）。
+            // ⚠️ 它得是 Column 的**兄弟**：放进 Column 里会跟着内容一起滚走。
+            // 高度取 [MENU_PEEK] + 6dp：正好把露出来的那一小条糊掉，
+            // 又不至于把第 7 行（「移到回收站」）本身压淡。
+            if (scroll.canScrollForward) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .width(width)
+                        .height(MENU_PEEK + 6.dp)
+                        .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    MiuixTheme.colorScheme.surfaceContainer,
+                                ),
+                            ),
+                        ),
+                )
+            }
+        }
     }
 }
 
@@ -154,6 +213,9 @@ fun XunjiMenuRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            // 无小字的行统一到 [MENU_ROW_H]：行高一致，菜单按「行数 × 行高」算高度才切得整齐
+            // （带小字的行本来更高，那是内容需要，不强压）
+            .heightIn(min = MENU_ROW_H)
             .clickable {
                 haptics.tap()
                 onClick()
@@ -191,3 +253,25 @@ fun XunjiMenuRow(
         }
     }
 }
+
+
+/**
+ * 菜单一行的估算高度（图标 22dp + 上下内距 24dp + 主文字行高）。
+ *
+ * ⚠️ 这个值必须**贴近实际行高**（2026-12-24 修：「布局弄好些」）：
+ *    原来写 50dp，而实机量出来一行约 46～47dp —— 于是「7 行」的高度上限
+ *    多出来半行，菜单底部露出**半截**被渐隐盖住的下一行（截图里那一行灰字），
+ *    看着像布局坏了。改成 46 之后 7 行正好占满，第 8 行完整地待在滚动区里。
+ */
+private val MENU_ROW_H = 46.dp
+
+/** Column 自己的上下内距（与下面 `padding(vertical = 4.dp)` 对齐）。 */
+private val MENU_PAD_V = 4.dp
+
+/**
+ * 底部故意多露出来的一小条（6dp）。
+ *
+ * 目的是给出「下面还有内容」的信号，又**不把下一行切半** —— 一整行的半截灰字
+ * 看着像布局坏了（2026-12-24 用户截图）。这一小条由底部渐隐柔化掉。
+ */
+private val MENU_PEEK = 6.dp

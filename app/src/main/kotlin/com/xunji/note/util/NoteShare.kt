@@ -195,12 +195,6 @@ object NoteShare {
 
     /** 导出 HTML 的页面外壳（占位符 {{TITLE}} / {{BODY}} / {{TAGS}} / {{IMAGES}} / {{STAMP}}）。 */
     private val HTML_HEAD = """
-        /* 富文本：高亮 / 下划线 / 行内代码 / 复选框 */
-        mark { background: #FFE9A8; color: inherit; padding: 0 2px; border-radius: 3px; }
-        code { background: rgba(127,127,127,.16); padding: 1px 5px; border-radius: 5px;
-               font-size: .92em; font-family: ui-monospace, Menlo, Consolas, monospace; }
-        p.todo { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
-        p.todo input { margin: 5px 0 0; width: 15px; height: 15px; accent-color: #3482FF; }
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -208,6 +202,12 @@ object NoteShare {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{TITLE}}</title>
 <style>
+/* 富文本：高亮 / 下划线 / 行内代码 / 复选框 */
+mark { background: #FFE9A8; color: inherit; padding: 0 2px; border-radius: 3px; }
+code { background: rgba(127,127,127,.16); padding: 1px 5px; border-radius: 5px;
+       font-size: .92em; font-family: ui-monospace, Menlo, Consolas, monospace; }
+p.todo { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
+p.todo input { margin: 5px 0 0; width: 15px; height: 15px; accent-color: #3482FF; }
 :root { color-scheme: light dark; }
 body { margin:0; padding:40px 20px; background:#F2F2F5; color:#1A1A1E;
   font:16px/1.75 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
@@ -220,7 +220,13 @@ h3 { font-size:18px; margin:24px 0 10px; font-weight:600; }
 p { margin:0 0 14px; }
 ul, ol { margin:0 0 14px; padding-left:22px; }
 li { margin:4px 0; }
-pre { background:#F5F5F8; border-radius:10px; padding:12px 14px; overflow:auto; }
+pre { background:#F6F8FA; border-radius:10px; padding:12px 14px; overflow:auto; }
+pre code { background:none; padding:0; }
+/* 代码高亮：配色照椒盐那套 highlight.js「Google Light」（紫关键字 / 绿字符串 / 橙数字 / 灰注释） */
+.hl-k { color:#A36AC7; }
+.hl-s { color:#198844; }
+.hl-n { color:#F96A38; }
+.hl-c { color:#969896; font-style:italic; }
 code { background:#F5F5F8; border-radius:5px; padding:1px 5px;
   font-family:ui-monospace, Menlo, monospace; font-size:.93em; }
 blockquote { margin:0 0 14px; padding:6px 0 6px 14px;
@@ -241,6 +247,11 @@ tbody tr:nth-child(even) { background:#FBFBFC; }
   main { background:#1E1E24; box-shadow:none; }
   h2 { border-color:#2C2C34; }
   pre, code { background:#26262E; }
+  /* 暗色下的高亮配色（Google Dark） */
+  .hl-k { color:#C39AC9; }
+  .hl-s { color:#7EC699; }
+  .hl-n { color:#F0883E; }
+  .hl-c { color:#7D8590; }
   blockquote { border-color:#3A3A44; color:#A8A8B4; }
   .todos li { border-color:#26262E; }
   th, td { border-color:#33333D; }
@@ -272,15 +283,20 @@ tbody tr:nth-child(even) { background:#FBFBFC; }
      * 分隔线，以及行内 **粗**、*斜*、~~删~~、`等宽`、链接自动点亮。
      * 不做完整解析器 —— 够把人写的笔记排好就行。图片不内嵌（会撑爆文件），只报张数。
      */
-    fun exportHtml(
-        context: Context,
+    /**
+     * **拼出这条笔记的完整 HTML 字符串**（不落盘）。
+     *
+     * 抽出来的原因（2026-12-22）：导出 HTML 与「导出长图」「独立预览页」都要这一份 HTML ——
+     * 后者交给 WebView 渲染，前者直接写文件。三处共用同一个模板，样子才不会各走各的。
+     */
+    fun buildNoteHtml(
         title: String,
         content: String,
         todos: List<TodoItem>,
         tags: List<String>,
         isTodo: Boolean,
         imageCount: Int,
-    ): String? = runCatching {
+    ): String {
         val safeTitle = title.ifBlank { "未命名笔记" }
         val body = if (isTodo) {
             "<ul class=\"todos\">" + todos.joinToString("") { item ->
@@ -300,13 +316,25 @@ tbody tr:nth-child(even) { background:#FBFBFC; }
         } else {
             ""
         }
-
-        val html = HTML_HEAD
+        return HTML_HEAD
             .replace("{{TITLE}}", escapeHtml(safeTitle))
             .replace("{{BODY}}", body)
             .replace("{{TAGS}}", tagsHtml)
             .replace("{{IMAGES}}", imagesHtml)
             .replace("{{STAMP}}", formatFileStamp())
+    }
+
+    fun exportHtml(
+        context: Context,
+        title: String,
+        content: String,
+        todos: List<TodoItem>,
+        tags: List<String>,
+        isTodo: Boolean,
+        imageCount: Int,
+    ): String? = runCatching {
+        val safeTitle = title.ifBlank { "未命名笔记" }
+        val html = buildNoteHtml(title, content, todos, tags, isTodo, imageCount)
 
         val name = safeName(safeTitle) + "-" + System.currentTimeMillis() % 100000 + ".html"
         val values = android.content.ContentValues().apply {
@@ -323,6 +351,121 @@ tbody tr:nth-child(even) { background:#FBFBFC; }
         resolver.openOutputStream(uri)?.use { out -> out.write(html.toByteArray(Charsets.UTF_8)) }
         name
     }.getOrNull()
+
+    /**
+     * 导出为**纯文本**（.txt）。
+     *
+     * 为什么要有（2026-12-24）：导出侧原本只有 PDF / HTML / 长图，而**导入**侧
+     * （`MarkdownImporter`）反倒支持 txt / md —— 进出不对称。想拿笔记去别处用、
+     * 或丢进任意编辑器里改，纯文本是最通用的一档。
+     *
+     * 落盘口径与导出 HTML / PDF 完全一致：`Download/xunji-txt/`，用 MediaStore 写，
+     * 免存储权限。
+     *
+     * @return 成功时返回文件名，失败返回 null
+     */
+    fun exportTxt(
+        context: Context,
+        title: String,
+        content: String,
+        todos: List<TodoItem>,
+        tags: List<String>,
+        isTodo: Boolean,
+        images: Int,
+    ): String? = runCatching {
+        val safeTitle = title.ifBlank { "未命名笔记" }
+        // 正文交给 toPlainText：它已经处理好了「清单 / 标签 / 图片计数」那套口径，
+        // 这里不再另写一份（免得两处文案慢慢走偏）。
+        val body = toPlainText(safeTitle, content, todos, tags, isTodo, images)
+        val name = safeName(safeTitle) + "-" + System.currentTimeMillis() % 100000 + ".txt"
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+            put(
+                android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                android.os.Environment.DIRECTORY_DOWNLOADS + "/xunji-txt",
+            )
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: return null
+        resolver.openOutputStream(uri)?.use { out -> out.write(body.toByteArray(Charsets.UTF_8)) }
+        name
+    }.getOrNull()
+
+    /**
+     * **代码高亮**（2026-12-22 抄椒盐的 highlight.js「Google Light/Dark」配色）。
+     *
+     * 只在 Kotlin 侧做**轻量分词**：注释 / 字符串 / 数字 / 关键字，
+     * 输出带 class 的静态 HTML，配色交给 CSS。
+     * 为什么不用 Prism / highlight.js：那要在 WebView 里开 JS 并等它跑完 ——
+     * 预览会闪、长图导出还得等；静态 HTML 则三处（预览 / 导出 HTML / 长图）长得一模一样。
+     */
+    private fun highlightCode(code: String, lang: String): String {
+        if (code.isEmpty()) return ""
+        val hashComments = lang.lowercase() in setOf(
+            "py", "python", "sh", "shell", "bash", "zsh", "yaml", "yml",
+            "toml", "conf", "ini", "dockerfile", "makefile", "r", "rb", "ruby", "pl", "perl",
+        )
+        val out = StringBuilder(code.length + 64)
+        var i = 0
+        val n = code.length
+        fun span(cls: String, text: String) {
+            out.append("<span class=\"").append(cls).append("\">")
+                .append(escapeHtml(text)).append("</span>")
+        }
+        while (i < n) {
+            val c = code[i]
+            when {
+                // 行注释：`//` 或（脚本类语言）`#`
+                (c == '/' && i + 1 < n && code[i + 1] == '/') ||
+                    (c == '#' && hashComments) -> {
+                    val e = code.indexOf('\n', i).let { if (it < 0) n else it }
+                    span("hl-c", code.substring(i, e))
+                    i = e
+                }
+                // 块注释 /* ... */
+                c == '/' && i + 1 < n && code[i + 1] == '*' -> {
+                    val e = code.indexOf("*/", i + 2).let { if (it < 0) n else it + 2 }
+                    span("hl-c", code.substring(i, e.coerceAtMost(n)))
+                    i = e.coerceAtMost(n)
+                }
+                // 字符串（带转义；单引号/双引号不跨行，反引号可以）
+                c == '"' || c == '\'' || c == '`' -> {
+                    val q = c
+                    var j = i + 1
+                    while (j < n) {
+                        if (code[j] == '\\') { j += 2; continue }
+                        if (code[j] == q) { j++; break }
+                        if (code[j] == '\n' && q != '`') break
+                        j++
+                    }
+                    span("hl-s", code.substring(i, j.coerceAtMost(n)))
+                    i = j.coerceAtMost(n)
+                }
+                // 数字（含小数、下划线分隔、进制前缀）
+                c.isDigit() -> {
+                    var j = i
+                    while (j < n && (code[j].isLetterOrDigit() || code[j] == '.' || code[j] == '_')) j++
+                    span("hl-n", code.substring(i, j))
+                    i = j
+                }
+                // 标识符：命中关键字表就上色
+                c.isLetter() || c == '_' -> {
+                    var j = i
+                    while (j < n && (code[j].isLetterOrDigit() || code[j] == '_')) j++
+                    val w = code.substring(i, j)
+                    if (w in codeKeywords) span("hl-k", w) else out.append(escapeHtml(w))
+                    i = j
+                }
+                else -> {
+                    out.append(escapeHtml(c.toString()))
+                    i++
+                }
+            }
+        }
+        return out.toString()
+    }
 
     /**
      * 轻量 Markdown → HTML。
@@ -355,6 +498,31 @@ tbody tr:nth-child(even) { background:#FBFBFC; }
         while (index < lines.size) {
             val raw = lines[index]
             val line = raw.trimEnd()
+            // —— 围栏代码块（``` 或 ~~~）：合成 <pre><code class="language-xxx"> 并**做语法上色** ——
+            // 上色在 Kotlin 侧完成（见 highlightCode），所以预览、导出 HTML、导出长图三处
+            // 完全一致，也不必在 WebView 里开 JS。
+            val fence = line.trimStart().let {
+                when {
+                    it.startsWith("```") -> "```"
+                    it.startsWith("~~~") -> "~~~"
+                    else -> null
+                }
+            }
+            if (fence != null) {
+                val lang = line.trimStart().removePrefix(fence).trim()
+                val start = index + 1
+                var end = start
+                while (end < lines.size && !lines[end].trimStart().startsWith(fence)) end++
+                closeList(); closeQuote()
+                val body = lines.subList(start, end.coerceAtMost(lines.size)).joinToString("\n")
+                val cls = if (lang.isBlank()) "" else " class=\"language-" + escapeHtml(lang) + "\""
+                out.append("<pre><code").append(cls).append(">")
+                    .append(highlightCode(body, lang))
+                    .append("</code></pre>\n")
+                // 跳过围栏内部 + 收尾那条围栏
+                index = if (end < lines.size) end + 1 else lines.size
+                continue
+            }
             // —— Markdown 表格：连续的 `| ... |` 行合成一个真 <table> ——
             if (line.trimStart().startsWith("|")) {
                 val start = index
@@ -474,7 +642,8 @@ tbody tr:nth-child(even) { background:#FBFBFC; }
         // ⚠️ 顺序很关键：网址要**先抽出来占位**再转义。
         // 如果先 escapeHtml 再匹配，URL 里的 & 已经变成 &amp;，
         // 生成的 <a href> 就会带上 &amp; —— 带查询参数的链接一点就坏。
-        val links = Regex("https?://[^\\s，。；：！？、（）【】「」《》|]+")
+        // 尖括号也排掉：笔记里常见 `<https://…>` 这种写法，不排的话尾部的 `>` 会被吞进 URL
+        val links = Regex("https?://[^\\s，。；：！？、（）【】「」《》|<>]+")
             .findAll(text)
             .map { it.value }
             .toList()
@@ -600,4 +769,34 @@ tbody tr:nth-child(even) { background:#FBFBFC; }
         title.isNotBlank() || content.isNotBlank() || (kind == NoteKind.Todo && todos.any { it.text.isNotBlank() })
 
     val transparent = AndroidColor.TRANSPARENT
+
+    /**
+     * 代码高亮用的关键字表（常见语言的保留字合集 + 常用类型/字面量）。
+     *
+     * 不分语言给表：笔记里的代码片段通常很短，「多认几个词」的代价只是偶尔把
+     * 某个变量名当成关键字上了色，而分开维护十几套表反而更容易漏。
+     */
+    private val codeKeywords = setOf(
+        // 通用 / C 系 / Java / Kotlin / Swift
+        "abstract", "actual", "annotation", "as", "assert", "async", "await", "become",
+        "break", "by", "catch", "class", "companion", "const", "constructor", "continue",
+        "crossinline", "data", "default", "delegate", "delete", "do", "dynamic", "elif",
+        "else", "enum", "except", "explicit", "export", "extends", "external", "factory",
+        "false", "final", "finally", "for", "from", "fun", "function", "get", "global",
+        "goto", "if", "implements", "import", "in", "inline", "inner", "instanceof",
+        "interface", "internal", "is", "lambda", "lateinit", "let", "module", "native",
+        "new", "noinline", "nonlocal", "not", "null", "object", "open", "operator",
+        "or", "out", "override", "package", "pass", "private", "protected", "public",
+        "raise", "reified", "repeat", "require", "return", "sealed", "set", "static",
+        "super", "suspend", "switch", "synchronized", "this", "throw", "throws", "transient",
+        "true", "try", "typealias", "typeof", "until", "val", "var", "vararg", "void",
+        "volatile", "when", "where", "while", "with", "yield",
+        // 常用类型 / 字面量（让代码看起来更像高亮）
+        "String", "Int", "Long", "Double", "Float", "Boolean", "Byte", "Short", "Char",
+        "List", "Map", "Set", "Array", "Any", "Unit", "Nothing", "Pair", "Triple",
+        "int", "long", "double", "float", "bool", "boolean", "char", "byte", "short",
+        "str", "dict", "tuple", "None", "True", "False", "self", "printf", "println",
+        "print", "len", "range", "struct", "typedef", "union", "unsigned", "signed",
+        "sizeof", "NULL", "std", "using", "namespace", "template", "auto", "constexpr",
+    )
 }

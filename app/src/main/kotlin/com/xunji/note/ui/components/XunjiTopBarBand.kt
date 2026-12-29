@@ -156,6 +156,16 @@ val LocalPageBackdrop: ProvidableCompositionLocal<LayerBackdrop?> = compositionL
  */
 val LocalScreenBackdrop: ProvidableCompositionLocal<LayerBackdrop?> = compositionLocalOf { null }
 
+/**
+ * **采样整体禁用**（2026-12-23）：长内容时由编辑器页提供 true。
+ *
+ * 为什么需要它：顶栏模糊取的是 `LocalScreenBackdrop ?: LocalPageBackdrop`，
+ * 把前者置 null 会**回落到根部那一层**（XunjiApp 也在录整页）——
+ * 层层门控永远漏一层。这个开关让调用方一次性把「本页的采样」全关掉：
+ * 顶栏走无着色器的渐变兜底，底栏/面板铺实色。
+ */
+val LocalBackdropDisabled: ProvidableCompositionLocal<Boolean> = compositionLocalOf { false }
+
 private const val EPS = 0.0005f
 
 private fun lazyProgress(state: LazyListState, rampPx: Float): Float =
@@ -223,7 +233,11 @@ fun XunjiTopBarBandHost(
     enabled: Boolean,
     progress: () -> Float,
     // 优先采「本页内容」那一层（不含顶栏自己）；没有就退回页面层
-    backdrop: LayerBackdrop? = LocalScreenBackdrop.current ?: LocalPageBackdrop.current,
+    backdrop: LayerBackdrop? = if (LocalBackdropDisabled.current) {
+        null
+    } else {
+        LocalScreenBackdrop.current ?: LocalPageBackdrop.current
+    },
     /**
      * 关掉模糊时顶栏用的**不透明**底色。默认取页面底色，页面看着和没上滑时一样；
      * 编辑器这种整页有底色的页面要传自己的颜色进来。
@@ -281,6 +295,9 @@ fun XunjiTopBarBandHost(
             fullBlurFraction = 0f,
             effects = {},
         )
+
+        // 采样被禁用 / 没有采样源 → 无着色器渐变兜底（绝不拿 null 去 drawBackdrop）
+        backdrop == null -> Modifier.gradientMask(surface)
 
         // 默认样式：AGSL 逐像素渐进
         !useCouiStyle && GlassSafety.progressiveCapable() -> Modifier.drawBackdrop(

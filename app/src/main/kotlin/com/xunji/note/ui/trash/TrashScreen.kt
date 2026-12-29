@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.xunji.note.data.AppGraph
 import com.xunji.note.data.Note
 import com.xunji.note.ui.components.XunjiTopBarBandHost
@@ -47,6 +48,20 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.graphics.Brush
+import com.xunji.note.ui.components.LocalScreenBackdrop
+import com.xunji.note.ui.components.LocalPageBackdrop
+import com.xunji.note.ui.components.LocalXunjiHaptics
+import com.xunji.note.ui.components.XunjiBar
+import com.xunji.note.ui.components.xunjiBarSurface
+import top.yukonga.miuix.kmp.icon.symbol.Close2
+import top.yukonga.miuix.kmp.icon.symbol.SelectAll
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Delete
@@ -65,6 +80,7 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import com.xunji.note.ui.components.XunjiPage
 import com.xunji.note.ui.components.xunjiScrollTick
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TrashScreen(
     nav: Navigator,
@@ -76,6 +92,11 @@ fun TrashScreen(
     val trashed = remember(notes) { notes.filter { it.isDeleted }.sortedByDescending { it.deletedAt } }
     var confirmPurge by remember { mutableStateOf<Note?>(null) }
     var confirmClearAll by remember { mutableStateOf(false) }
+    // —— 多选（2026-12-24）——
+    // 回收站恰恰是最需要批量的地方（一次删十几条之后得一条条点「还原」）。
+    // 长按进入、点行切换；选中后底部浮出一条「还原 / 彻底删除」。
+    var selection by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmBatchPurge by remember { mutableStateOf(false) }
     var showTrashChoice by remember { mutableStateOf(false) }
     // —— 自动清理：保留天数（从「综合功能」搬过来的，这里离回收站更近） ——
     var showCustomDays by remember { mutableStateOf(false) }
@@ -87,6 +108,48 @@ fun TrashScreen(
     XunjiPage(
         recordProgress = { xunjiScrollTick(listState) },
         containerColor = Color.Transparent,
+        // —— 多选时的底部操作栏（照主页那条悬浮胶囊的尺寸与材质口径）——
+        bottomBar = {
+            if (selection.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                        .navigationBarsPadding(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .height(XunjiBar.height)
+                            .xunjiBarSurface(
+                                backdrop = LocalScreenBackdrop.current ?: LocalPageBackdrop.current,
+                                corner = XunjiBar.corner,
+                            )
+                            .padding(horizontal = 12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TrashBarAction(
+                                icon = MiuixIcons.Symbol.Refresh.toImageVector(),
+                                label = "还原",
+                            ) {
+                                val count = selection.size
+                                selection.forEach { repo.restore(it) }
+                                selection = emptySet()
+                                showSnackbar("已还原 $count 条")
+                            }
+                            TrashBarAction(
+                                icon = MiuixIcons.Symbol.Delete.toImageVector(),
+                                label = "彻底删除",
+                            ) { confirmBatchPurge = true }
+                        }
+                    }
+                }
+            }
+        },
         topBar = {
             XunjiTopBarBandHost(
                 enabled = settings.progressiveBlur,
@@ -94,33 +157,62 @@ fun TrashScreen(
             ) {
                 SmallTopAppBar(
                     color = Color.Transparent,
-                    title = "回收站",
+                    title = if (selection.isEmpty()) "回收站" else "已选中 ${selection.size} 项",
                     navigationIcon = {
-                        IconButton(
-                            onClick = { nav.pop() },
-                            backgroundColor = MiuixTheme.colorScheme.surfaceContainer,
-                        ) {
-                            Icon(
-                                imageVector = MiuixIcons.Symbol.Back.toImageVector(),
-                                contentDescription = "返回",
-                            )
-                        }
-                    },
-                    actions = {
-                        // 垃圾桶放最左，选项（齿轮）在其右
-                        if (trashed.isNotEmpty()) {
-                            IconButton(onClick = { confirmClearAll = true }) {
+                        // 多选时左键变成「取消多选」（返回键留给 BackHandler，见下）
+                        if (selection.isNotEmpty()) {
+                            IconButton(
+                                onClick = { selection = emptySet() },
+                                backgroundColor = MiuixTheme.colorScheme.surfaceContainer,
+                            ) {
                                 Icon(
-                                    imageVector = MiuixIcons.Symbol.Delete.toImageVector(),
-                                    contentDescription = "清空回收站",
+                                    imageVector = MiuixIcons.Symbol.Close2.toImageVector(),
+                                    contentDescription = "取消多选",
+                                )
+                            }
+                        } else {
+                            IconButton(
+                                onClick = { nav.pop() },
+                                backgroundColor = MiuixTheme.colorScheme.surfaceContainer,
+                            ) {
+                                Icon(
+                                    imageVector = MiuixIcons.Symbol.Back.toImageVector(),
+                                    contentDescription = "返回",
                                 )
                             }
                         }
-                        IconButton(onClick = { showTrashChoice = true }) {
-                            Icon(
-                                imageVector = MiuixIcons.Symbol.Settings.toImageVector(),
-                                contentDescription = "回收站选项",
-                            )
+                    },
+                    actions = {
+                        if (selection.isNotEmpty()) {
+                            // 全选（再点一次取消全选）——回收站里「都还原」是最常见的一步
+                            IconButton(onClick = {
+                                selection = if (selection.size == trashed.size) {
+                                    emptySet()
+                                } else {
+                                    trashed.map { it.id }.toSet()
+                                }
+                            }) {
+                                Icon(
+                                    imageVector = MiuixIcons.Symbol.SelectAll.toImageVector(),
+                                    contentDescription = "全选",
+                                )
+                            }
+                        } else {
+                            // 垃圾桶放最左，选项（齿轮）在其右
+                            if (trashed.isNotEmpty()) {
+                                IconButton(onClick = { confirmClearAll = true }) {
+                                    Icon(
+                                        imageVector = MiuixIcons.Symbol.Delete.toImageVector(),
+                                        contentDescription = "清空回收站",
+                                    )
+                                }
+                            }
+                            IconButton(onClick = { showTrashChoice = true }) {
+                                Icon(
+                                    imageVector = MiuixIcons.Symbol.Settings.toImageVector(),
+                                    contentDescription = "回收站选项",
+                                )
+                            }
                         }
                     },
                 )
@@ -137,7 +229,23 @@ fun TrashScreen(
                 item { EmptyHint("删除的笔记会先来到这里，可以随时还原", emoji = "🗑️") }
             }
             items(items = trashed, key = { it.id }) { note ->
-                SettingsCard {
+                val picked = note.id in selection
+                SettingsCard(
+                    modifier = Modifier.combinedClickable(
+                        // 没在多选时点一下不做任何事（原来也没有）——
+                        // 进多选靠长按，避免「点一下就选中」误触
+                        onClick = {
+                            if (selection.isNotEmpty()) {
+                                selection = if (note.id in selection) {
+                                    selection - note.id
+                                } else {
+                                    selection + note.id
+                                }
+                            }
+                        },
+                        onLongClick = { selection = selection + note.id },
+                    ),
+                ) {
                     BasicComponent(
                         // 私密笔记的标题在回收站里也不露出：
                         // 不然「删掉它」反倒等于把内容念了一遍（私密空间的意义就没了）
@@ -153,7 +261,27 @@ fun TrashScreen(
                         // 右侧内边距调小，让卡片里的两个按钮和顶栏的图标上下对齐
                         // （顶栏图标贴右 16dp，卡片外边距 12dp，所以这里取 4dp）
                         insideMargin = PaddingValues(start = 16.dp, end = 4.dp, top = 16.dp, bottom = 16.dp),
-                        endActions = {
+                        // 多选时收起右侧那两颗：它们只作用于「这一条」，
+                        // 摆在多选状态里容易和被选中的那批混淆（要单条操作就退出多选）
+                        endActions = if (selection.isNotEmpty()) {
+                            {
+                                Icon(
+                                    imageVector = if (picked) {
+                                        MiuixIcons.Symbol.Ok.toImageVector()
+                                    } else {
+                                        MiuixIcons.Symbol.Refresh.toImageVector()
+                                    },
+                                    contentDescription = if (picked) "已选中" else "未选中",
+                                    modifier = Modifier.size(20.dp),
+                                    tint = if (picked) {
+                                        MiuixTheme.colorScheme.primary
+                                    } else {
+                                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    },
+                                )
+                            }
+                        } else {
+                            {
                             // 垃圾桶放最左、还原在其右（与顶栏一一对齐）
                             IconButton(onClick = { confirmPurge = note }) {
                                 Icon(
@@ -171,6 +299,7 @@ fun TrashScreen(
                                     contentDescription = "还原",
                                     modifier = Modifier.size(20.dp),
                                 )
+                            }
                             }
                         },
                     )
@@ -287,6 +416,30 @@ fun TrashScreen(
             )
         }
 
+        // 返回键：多选时先退出多选，别一按就退回上一页
+        androidx.activity.compose.BackHandler(enabled = selection.isNotEmpty()) {
+            selection = emptySet()
+        }
+
+        XunjiDialog(
+            show = confirmBatchPurge,
+            title = "彻底删除这 ${selection.size} 条？",
+            summary = "从回收站里彻底删除，无法恢复",
+            onDismissRequest = { confirmBatchPurge = false },
+        ) {
+            ConfirmButtons(
+                confirmText = "彻底删除",
+                onConfirm = {
+                    val count = selection.size
+                    selection.forEach { repo.purge(it) }
+                    selection = emptySet()
+                    confirmBatchPurge = false
+                    showSnackbar("已彻底删除 $count 条")
+                },
+                onCancel = { confirmBatchPurge = false },
+            )
+        }
+
         val purgeTarget = confirmPurge
         XunjiDialog(
             show = purgeTarget != null,
@@ -379,5 +532,46 @@ private fun trashCountdownText(deletedAt: Long, keepDays: Int): String {
         left == 1 -> "还有 1 天"
         left < 365 -> "还有 $left 天"
         else -> "还有 ${left / 365} 年多"
+    }
+}
+
+
+/**
+ * 回收站操作栏里的一颗（还原 / 彻底删除）。
+ *
+ * 尺寸与观感照抄主页多选栏那颗（`MultiSelectBar` 的 BarAction）：
+ * 宽 60dp、图标 20dp、小字 11sp —— 两条栏在同一套视觉口径里。
+ */
+@Composable
+private fun TrashBarAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    val haptics = LocalXunjiHaptics.current
+    Column(
+        modifier = Modifier
+            .width(60.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable {
+                haptics.tap()
+                onClick()
+            }
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            modifier = Modifier.size(20.dp),
+            tint = MiuixTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
+            color = MiuixTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
     }
 }

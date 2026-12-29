@@ -168,6 +168,33 @@ fun NotePrefsScreen(nav: Navigator, showSnackbar: (String) -> Unit) {
                     title = "版本历史",
                     summary = smallHint(settings, "自动留版本，可退回（每篇 30 个）"),
                 )
+                SwitchPreference(
+                    checked = settings.editorQuickBar,
+                    onCheckedChange = { on ->
+                        repo.updateSettings { s -> s.copy(editorQuickBar = on) }
+                        AppLog.info("编辑", if (on) "快捷输入栏：已开启" else "快捷输入栏：已关闭")
+                    },
+                    title = "快捷输入栏",
+                    summary = smallHint(settings, "底栏上方单独一条：光标左右微移 + 一排常用符号"),
+                )
+                SwitchPreference(
+                    checked = settings.quickStartChips,
+                    onCheckedChange = { on ->
+                        repo.updateSettings { s -> s.copy(quickStartChips = on) }
+                        AppLog.info("编辑", if (on) "快速开始：已开启" else "快速开始：已关闭")
+                    },
+                    title = "快速开始",
+                    summary = smallHint(settings, "新建的空笔记里给一排模板：会议记录、周计划等"),
+                )
+                SwitchPreference(
+                    checked = settings.autoIndentFirstLine,
+                    onCheckedChange = { on ->
+                        repo.updateSettings { s -> s.copy(autoIndentFirstLine = on) }
+                        AppLog.info("编辑", if (on) "自动首行缩进：已开启" else "自动首行缩进：已关闭")
+                    },
+                    title = "自动首行缩进",
+                    summary = smallHint(settings, "换行后新段落自动空两格"),
+                )
             }
 
             SmallTitle("提醒")

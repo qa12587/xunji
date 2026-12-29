@@ -64,6 +64,8 @@ object StartupGuard {
      *  · 本标记管「探测把进程整死」——只在探测那几百毫秒内握着。
      */
     private const val KEY_PROBING = "probing"
+    /** 探测把进程整死过几次（持久；给「安全模式自愈」当额度用）。 */
+    private const val KEY_PROBE_CRASHES = "probe_crashes"
 
     /** Application.onCreate 完整跑完时记下的那一步，用来区分「死在 Application 里」和「正常起完的后台进程」。 */
     const val STAGE_APP_READY = "Application.onCreate 完成"
@@ -244,6 +246,31 @@ object StartupGuard {
             val next = crashStreak(context) + 1
             prefs(context).edit().putInt(KEY_CRASHES, next).commit()
         }
+    }
+
+    /**
+     * 探测把进程整死过几次（持久）。
+     *
+     * 只给「安全模式自愈」当额度用：整死过 2 次就说明这台机器真的扛不住那套着色器，
+     * 停手、纯色到底，只留外观页那个手动入口；反之（一次都没整死过）就大胆自愈 ——
+     * 那些「进入安全模式」绝大多数是误判，不该让用户一直用不上沉浸。
+     */
+    fun probeCrash(context: Context): Int =
+        runCatching { prefs(context).getInt(KEY_PROBE_CRASHES, 0) }.getOrDefault(0)
+
+    /** 还能不能自愈：整死过 2 次就停手。 */
+    fun autoRestoreAllowed(context: Context): Boolean = probeCrash(context) < 2
+
+    /** 记一次「探测把进程整死」（靠上一轮留下的 probing 标记判断）。 */
+    fun noteProbeCrash(context: Context) {
+        runCatching {
+            prefs(context).edit().putInt(KEY_PROBE_CRASHES, probeCrash(context) + 1).commit()
+        }
+    }
+
+    /** 用户主动恢复材质 = 明确要求再试一次：把额度还给他。 */
+    fun resetProbeCrash(context: Context) {
+        runCatching { prefs(context).edit().putInt(KEY_PROBE_CRASHES, 0).commit() }
     }
 
     /**

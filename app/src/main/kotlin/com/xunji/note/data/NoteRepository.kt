@@ -1,6 +1,10 @@
 package com.xunji.note.data
 
 import android.content.Context
+import com.xunji.note.ui.components.SMALL_TEXT_BAR_EDITOR
+import com.xunji.note.ui.components.SMALL_TEXT_BAR_HOME
+import com.xunji.note.ui.components.SMALL_TEXT_BAR_MULTI
+import com.xunji.note.ui.components.SMALL_TEXT_BAR_SELECTION
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -62,9 +66,369 @@ class NoteRepository(context: Context) {
                 settingsSchema = 2,
             )
         }
+        if (next.settingsSchema < 3) {
+            // v3（2026-12-21）：编辑器的「笔记操作」菜单与底栏按钮，恢复成用户截图的默认阵容
+            // （用户原话：「一打开就是这种排序这种设置，默认这种设置，改就自己弄」）。
+            // 具体：
+            //  · 底栏 = 样式 / 置顶 / 待办（第三颗以前是标签，截图里是待办）+ 插入 / 导出两个分组；
+            //  · 菜单顺序 = 标签 / 移动到 / 加入收藏 / 手绘涂鸦 / 设置提醒 / 添加到日历 / 移到回收站，
+            //    其余项跟在后面；
+            //  · 两处的「隐藏」清空 —— 否则老存档里被关掉的项复原不出来。
+            next = next.copy(
+                editorBarOrder = listOf("style", "pin", "todo"),
+                editorBarHidden = emptyList(),
+                noteMenuOrder = listOf(
+                    "tag", "folder", "star", "draw", "reminder", "calendar", "delete",
+                    "table", "record", "camera", "find", "history",
+                    "pdf", "html", "duplicate", "todo",
+                ),
+                noteMenuHidden = emptyList(),
+                settingsSchema = 3,
+            )
+        }
+        if (next.settingsSchema < 4) {
+            // v4（2026-12-21）：材质档默认改为**「无材质」**，且下拉列表里排最上面
+            // （用户：「把无材质移动到最上面，默认这个」）。
+            // 老存档里存的是 best（柔光玻璃）等旧默认，只改代码默认值对它无效，这里一次性改过来。
+            // 用户之后自己去外观页选的档不受影响 —— 这段只在 v3 → v4 那一次跑。
+            next = next.copy(appMaterial = "none", settingsSchema = 4)
+        }
+        if (next.settingsSchema < 6) {
+            // v6（2026-12-21）：四条悬浮底栏的文字**默认显示**（用户：「bug」——图标光秃秃的）。
+            //
+            // 回溯：曾经有过一段 v5 把四条底栏文字**默认隐藏**（理由是「对齐小米的纯图标胶囊」），
+            // 但那条与用户更早的明确要求相冲 —— 他先说过「这个底栏加上小字」，
+            // 后来又要「把这处拆成四条独立开关」。装上 v5 之后他看到的就是「小字没了」，
+            // 判定为 bug。所以这里把四条统一**从隐藏列表里移除**：默认有字，想只留图标
+            // 就去「设置 → 外观与主题 → 界面小字」把对应那条打开（一共四条，各管一条底栏）。
+            //
+            // ⚠️ 这条只跑一次（schema<6）；跑过之后再手动关掉某一条，不会被它改回去。
+            next = next.copy(
+                hiddenSmallTextSpots = next.hiddenSmallTextSpots - listOf(
+                    SMALL_TEXT_BAR_HOME,
+                    SMALL_TEXT_BAR_EDITOR,
+                    SMALL_TEXT_BAR_MULTI,
+                    SMALL_TEXT_BAR_SELECTION,
+                ),
+                settingsSchema = 6,
+            )
+        }
+        if (next.settingsSchema < 7) {
+            // v7（2026-12-21，接在 v6 之后的一条兜底）：**四条底栏的文字默认显示**。
+            //
+            // 为什么 v6 之后还要再来一条：v6 只在「schema < 6」时跑一次，而
+            //  · 默认值里又被写进了一个 3（= 主页底栏的文字）→ **全新安装**的机器会带着它，
+            //    总开关一打开、主页底栏的小字就消失（用户报的正是这个）；
+            //  · 已经跑过 v6 的机器不受影响，但「全新安装 / 清数据」的机器必须靠默认值或这条兜底。
+            // 所以这里再显式移除一次（幂等）：不管走哪条路径，四条底栏默认都是有字的。
+            next = next.copy(
+                hiddenSmallTextSpots = next.hiddenSmallTextSpots - listOf(
+                    SMALL_TEXT_BAR_HOME,
+                    SMALL_TEXT_BAR_EDITOR,
+                    SMALL_TEXT_BAR_MULTI,
+                    SMALL_TEXT_BAR_SELECTION,
+                ),
+                settingsSchema = 7,
+            )
+        }
+        if (next.settingsSchema < 8) {
+            // v8（2026-12-21）：**小字提示默认显示**（用户：「把小字提示设置为默认显示」）。
+            //
+            // 以前默认清单里带 0/1/2 = 设置里的说明 / 顶栏标题下方 / 菜单与面板的当前值；
+            // 只要总开关一打开，这三处字就全没了。现在默认清单清空 —— 开箱即用全是显示的，
+            // 想收敛哪一处就单独打开哪一处（分处开关一共七条）。
+            //
+            // ⚠️ 只跑一次（schema<8）：跑过之后再手动关掉某一处，不会被这条改回去。
+            next = next.copy(hiddenSmallTextSpots = emptyList(), settingsSchema = 8)
+        }
+        if (next.settingsSchema < 9) {
+            // v9（2026-12-21）：多选操作栏的默认阵容改成用户给的那套
+            // （置顶 / 设为私密 / 移动到 / 删除 / 分享）。
+            // 老存档里存的是旧顺序，只改代码默认值对它无效，这里一次性改过来。
+            // ⚠️ 只跑一次；跑过之后再自己拖，不会被改回去。
+            next = next.copy(
+                multiSelectOrder = listOf("pin", "private", "move", "delete", "share"),
+                multiSelectHidden = emptyList(),
+                settingsSchema = 9,
+            )
+        }
+        if (next.settingsSchema < 10) {
+            // v10（2026-12-22）：**快捷输入栏默认关**。
+            // 它和底栏是上下两条胶囊，开键盘时叠在一起很挤（用户：「有点影响观感」）。
+            // 老存档里默认是 true，只改代码默认值对它无效，这里一次性关掉。
+            // ⚠️ 只跑一次；跑过之后自己再去开，不会被改回去。
+            next = next.copy(editorQuickBar = false, settingsSchema = 10)
+        }
+        if (next.settingsSchema < 11) {
+            // v11（2026-12-22）：把「格式美化 / 导出 / 预览」这几项从菜单末尾提到前面。
+            //
+            // 背景：v3 迁移写进存档的那套顺序里没有这几项（那时还没做），
+            // 而 noteMenuFullOrder 会把「不在存档里的项」追加到**末尾** ——
+            // 于是它们排到第 17~20 位，菜单得往下滚才看得到（用户以为功能没生效）。
+            //
+            // ⚠️ **只在他从没自己拖过顺序时**才重排：存的顺序正好等于 v3 那套旧默认，
+            //    才认为是「没动过」；自己整理过的一律不碰。
+            val legacyOrder = listOf(
+                "tag", "folder", "star", "draw", "reminder", "calendar", "delete",
+                "table", "record", "camera", "find", "history",
+                "pdf", "html", "duplicate", "todo",
+            )
+            val migratedOrder = listOf(
+                "tag", "folder", "star", "draw", "reminder", "calendar",
+                "tidyBlank", "keepOneBlank", "pdf", "html", "snapshot",
+                "delete",
+                "table", "record", "camera", "find", "history", "duplicate", "todo",
+            )
+            next = if (next.noteMenuOrder == legacyOrder) {
+                AppLog.info("设置", "笔记操作菜单：把新增的导出/格式美化提到前面")
+                next.copy(noteMenuOrder = migratedOrder, settingsSchema = 11)
+            } else {
+                next.copy(settingsSchema = 11)
+            }
+        }
+        if (next.settingsSchema < 12) {
+            // v12（2026-12-24）：新增「大纲」这一项。
+            //
+            // ⚠️ 只**插入**这一项，不动其余顺序：用户很可能已经自己拖过菜单，
+            //    整份重排等于把他的整理白做（v11 那次能整份重排，是因为当时判断
+            //    「顺序正好等于旧默认 = 没动过」）。
+            //    插在「移到回收站」前面 —— 那里正好是「功能项」与「危险项」的分界。
+            val order = next.noteMenuOrder
+            next = if ("outline" !in order) {
+                val at = order.indexOf("delete")
+                val inserted = if (at >= 0) {
+                    order.toMutableList().apply { add(at, "outline") }
+                } else {
+                    order + "outline"
+                }
+                next.copy(noteMenuOrder = inserted, settingsSchema = 12)
+            } else {
+                next.copy(settingsSchema = 12)
+            }
+        }
+        if (next.settingsSchema < 13) {
+            // v13（2026-12-24）：**新增功能一律默认关**。
+            //
+            // v12 那版是「先亮出来给人看见」，用户随后明确了口径：
+            // 「新加的功能有开关的，不要给默认」—— 所以这里一次性关掉：
+            //  · 「快速开始」（quickStartChips 那会儿默认 true）
+            //  · 「大纲」（v12 把它插进了菜单且没藏，这里补进 noteMenuHidden）
+            //
+            // 只跑一次：之后用户自己去设置里打开的，不会再被改回去。
+            next = next.copy(
+                quickStartChips = false,
+                noteMenuHidden = (next.noteMenuHidden + "outline").distinct(),
+                settingsSchema = 13,
+            )
+        }
+        if (next.settingsSchema < 14) {
+            // v14（2026-12-24）：「移到回收站」提到菜单第 7 位（一屏正好 7 行）。
+            //
+            // ⚠️ 只在存档顺序**正好还是那套旧默认**时才重排 —— 用户自己拖过的一律不碰
+            //    （与 v11 同一套判断口径）。旧默认 = 把 delete 放在 tidyBlank/…/outline 之后的那份。
+            val legacy = listOf(
+                "tag", "folder", "star", "draw", "reminder", "calendar",
+                "tidyBlank", "keepOneBlank", "pdf", "html", "snapshot", "outline",
+                "delete",
+                "table", "record", "camera", "find", "history", "duplicate", "todo",
+            )
+            val reordered = listOf(
+                "tag", "folder", "star", "draw", "reminder", "calendar",
+                "delete",
+                "tidyBlank", "keepOneBlank", "pdf", "html", "snapshot", "outline",
+                "table", "record", "camera", "find", "history", "duplicate", "todo",
+            )
+            next = if (next.noteMenuOrder == legacy) {
+                AppLog.info("设置", "笔记操作菜单：「移到回收站」提到第 7 位")
+                next.copy(noteMenuOrder = reordered, settingsSchema = 14)
+            } else {
+                next.copy(settingsSchema = 14)
+            }
+        }
+        if (next.settingsSchema < 15) {
+            // v15（2026-12-24）：**底栏与「笔记操作」菜单彻底分开**（用户：「不弄在一起」）。
+            //
+            // 上一版两边是互斥的：菜单渲染时会把「底栏正显示着的操作」滤掉。
+            // 现在解除互斥、两份清单独立 —— 于是菜单会**突然多出**原先被挡住的那些
+            //（底栏那三颗 style/pin/todo + 「插入」「导出」两个分组里的项）。
+            // 那显然不是用户要的（他只想要「配置不互相牵制」，不是「菜单里塞满」），
+            // 所以这里把这些项**显式写进隐藏清单**：菜单的默认长相与改动前一模一样，
+            // 之后要不要把它们放进菜单，由用户自己在「笔记操作项」里打开。
+            //
+            // ⚠️ 为什么是「加进 hidden」而不是别的写法：
+            //    hidden 只影响菜单；底栏那份（editorBarOrder/Hidden）一个字都没动。
+            val fromBar = listOf(
+                // 底栏默认那三颗
+                "style", "pin", "todo",
+                // 「插入」分组里的项
+                "image", "camera", "record", "table",
+                // 「导出」分组里的项
+                "pdf", "html", "snapshot", "txt", "duplicate",
+            )
+            next = next.copy(
+                noteMenuHidden = (next.noteMenuHidden + fromBar).distinct(),
+                settingsSchema = 15,
+            )
+        }
+        if (next.settingsSchema < 16) {
+            // v16（2026-12-24）：**把「其余功能」按语义归位**。
+            //
+            // 用户：「除了默认的，你看看其余功能放哪里更合适」。
+            // 默认可见的那 9 项（标签/移动到/收藏/涂鸦/提醒/日历/删除/消除空行/留一个空行）
+            // **一个字都没动**；这里整理的只是「默认关着的那批」在完整顺序里的位置 ——
+            // 它决定两件事：① 「笔记操作项」里沉底那批怎么排；
+            // ② 用户把某一项打开后，它出现在菜单里的哪儿。
+            // 归类依据：排版 / 标记 / 内容形态 / 回溯 / 插入 / 导出产出（见 Model.kt 的注释）。
+            //
+            // ⚠️ 同 v11/v14：只在存档顺序**正好还是那套旧默认**时才重排，
+            //    用户自己拖过的一律不碰。
+            val legacy = listOf(
+                "tag", "folder", "star", "draw", "reminder", "calendar", "delete",
+                "tidyBlank", "keepOneBlank", "pdf", "html", "snapshot", "outline",
+                "table", "record", "camera", "find", "history", "duplicate", "todo",
+            )
+            val grouped = listOf(
+                "tag", "folder", "star", "draw", "reminder", "calendar", "delete",
+                "tidyBlank", "keepOneBlank",
+                "style", "pin", "todo", "outline", "history",
+                "table", "record", "camera", "image",
+                "pdf", "html", "snapshot", "txt", "duplicate",
+                "find",
+            )
+            next = if (next.noteMenuOrder == legacy) {
+                AppLog.info("设置", "笔记操作菜单：其余功能按语义归位")
+                next.copy(noteMenuOrder = grouped, settingsSchema = 16)
+            } else {
+                next.copy(settingsSchema = 16)
+            }
+        }
+        if (next.settingsSchema < 17) {
+            // v17（2026-12-24）：**收藏搬到底栏，菜单那一格换成置顶**。
+            //
+            // 用户：「把收藏放底栏，做上角就显示六个，最后一个还是移动到回收站」。
+            // 菜单一屏从 7 行收到 6 行（第 6 行仍是「移到回收站」），
+            // 于是原来第 3 格的「加入收藏」腾出来 —— 换成与它成对的「置顶」。
+            //
+            // 三处都只在**还是旧默认**时才改（用户自己排过的顺序一个字都不动）：
+            //  · 菜单顺序里 star ↔ pin 对调（可见格与「默认关着的那批」里各一处）；
+            //  · 底栏阵容里补进 star（收藏），上限由 EDITOR_BAR_MAX 从 5 提到 6；
+            //  · 隐藏清单里 star ↔ pin 对调（收藏进了底栏就不该再被默认藏，
+            //    置顶既然默认出现在菜单里，也不该再是「藏着的」）。
+            val legacyMenu = listOf(
+                "tag", "folder", "star", "draw", "reminder", "calendar", "delete",
+                "tidyBlank", "keepOneBlank",
+                "style", "pin", "todo", "outline", "history",
+                "table", "record", "camera", "image",
+                "pdf", "html", "snapshot", "txt", "duplicate",
+                "find",
+            )
+            val swappedMenu = listOf(
+                "tag", "folder", "pin", "draw", "reminder", "calendar", "delete",
+                "tidyBlank", "keepOneBlank",
+                "style", "star", "todo", "outline", "history",
+                "table", "record", "camera", "image",
+                "pdf", "html", "snapshot", "txt", "duplicate",
+                "find",
+            )
+            val legacyBar = listOf("style", "pin", "todo")
+            val withStar = listOf("style", "pin", "star", "todo")
+            val menuNext = if (next.noteMenuOrder == legacyMenu) {
+                AppLog.info("设置", "笔记操作菜单：收藏与置顶对调（收藏已搬到底栏）")
+                swappedMenu
+            } else {
+                next.noteMenuOrder
+            }
+            val barNext = if (next.editorBarOrder == legacyBar) withStar else next.editorBarOrder
+            val hiddenNext = if ("star" in next.noteMenuHidden && "pin" !in next.noteMenuHidden) {
+                (next.noteMenuHidden - "star" + "pin").distinct()
+            } else {
+                next.noteMenuHidden
+            }
+            next = next.copy(
+                noteMenuOrder = menuNext,
+                editorBarOrder = barNext,
+                editorBarHidden = next.editorBarHidden.filterNot { it == "star" },
+                noteMenuHidden = hiddenNext,
+                settingsSchema = 17,
+            )
+        }
+        if (next.settingsSchema < 18) {
+            // v18（2026-12-24）：**底栏默认去掉「样式」**（用户对着真机截图：「这样改为默认」）。
+            //
+            // 默认阵容定为：置顶 / 收藏 / 待办 + 插入 / 导出 = 5 颗 ——
+            // 正好是底栏一屏能放下的数量，不用横向滑。
+            // 这里只把「样式」从底栏那排摘掉；它仍在底栏的候选里，
+            // 想要的人去「设置 → 外观与主题 → 笔记操作底栏按钮」打开。
+            //
+            // ⚠️ 同前几次：只在顺序**正好还是旧默认**时才动，用户自己排过的不碰。
+            val legacyBar = listOf("style", "pin", "star", "todo")
+            val legacyBarOld = listOf("style", "pin", "todo")
+            next = if (next.editorBarOrder == legacyBar || next.editorBarOrder == legacyBarOld) {
+                AppLog.info("设置", "底栏默认去掉「样式」（一排 5 颗，不用滑）")
+                next.copy(
+                    editorBarOrder = listOf("pin", "star", "todo"),
+                    editorBarHidden = (next.editorBarHidden + "style").distinct(),
+                    settingsSchema = 18,
+                )
+            } else {
+                next.copy(settingsSchema = 18)
+            }
+        }
+        if (next.settingsSchema < 19) {
+            // v19（2026-12-24）：**「样式」从底栏摘掉，归菜单**（见 EditorScreen.editorBarOwnedIds）。
+            //
+            // ⚠️ 为什么还要再来一次：v18 那次只在「顺序正好等于旧默认」时才摘，
+            //    用户自己拖动过顺序的话就漏了 —— 他看到的仍然是「样式还在底栏、
+            //    而第 6 颗要靠滑动才出来」。这次**不管它排在第几位都摘掉**。
+            //
+            // 只从「底栏那排」摘；「样式」这个功能一点没删：
+            // 它现在归「笔记操作项」管（默认仍是关着的），想放回菜单里的人自己打开。
+            next = next.copy(
+                editorBarOrder = next.editorBarOrder.filterNot { it == "style" },
+                editorBarHidden = (next.editorBarHidden + "style").distinct(),
+                settingsSchema = 19,
+            )
+        }
+        if (next.settingsSchema < 20) {
+            // v20（2026-12-24）：**把「样式」放回底栏** —— 撤销 v19 那次擅自搬运。
+            //
+            // 背景：用户说「不是得滑动显示这种」，我误读成「把样式挪出底栏」，
+            // 于是 v19 把它摘掉并改归菜单。用户随后明确纠正：谁让你把样式移动到别的地方。
+            // 真正要做的是「让底栏那几颗一屏排得下、不用滑」（见 EDITOR_BAR_ITEM_W
+            // 从 48 收到 44dp）—— 功能位置**一点都不该动**。
+            //
+            // 这里把「样式」放回底栏那排的**第一位**（它原来就在那儿），
+            // 并从底栏的隐藏清单里去掉它。用户自己排过的顺序不动：只保证它回到排头、
+            // 且不再被隐藏。
+            val ordered = if ("style" in next.editorBarOrder) {
+                next.editorBarOrder
+            } else {
+                listOf("style") + next.editorBarOrder
+            }
+            next = next.copy(
+                editorBarOrder = ordered,
+                editorBarHidden = next.editorBarHidden.filterNot { it == "style" },
+                settingsSchema = 20,
+            )
+        }
+        if (next.settingsSchema < 21) {
+            // v21（2026-12-24）：**「样式」挪到底栏最后一位**。
+            //
+            // 用户原话：「谁让你把样式移动到别的地方，放在最后面不就行，隐藏起来需要就滑动」。
+            // v19 把它挪出了底栏、v20 又把它放回**第一位** —— 两次都不对：
+            // 正确做法是**位置留在底栏、排到最后**，一屏放 5 颗，它滑出来。
+            //
+            // 只动 style 一个：从顺序里摘出来再追加到末尾（其余项的相对顺序一个字不动）。
+            val order = next.editorBarOrder.filterNot { it == "style" } + "style"
+            next = next.copy(
+                editorBarOrder = order,
+                editorBarHidden = next.editorBarHidden.filterNot { it == "style" },
+                settingsSchema = 21,
+            )
+        }
         if (next != loaded) {
             runCatching { store.saveSettings(next) }
-            AppLog.info("设置", "设置已迁移到 v${next.settingsSchema}（版本历史默认关闭、底栏标签默认隐藏）")
+            AppLog.info("设置", "设置已迁移到 v${next.settingsSchema}（…）")
         }
         return next
     }
@@ -100,13 +464,27 @@ fun applyManualOrder(orderedIds: List<String>) = mutate { list ->
     list.map { note -> if (note.id in indexMap) note.copy(orderIndex = indexMap.getValue(note.id)) else note }
 }
 
-fun createNote(kind: NoteKind = NoteKind.Text, title: String = "", content: String = ""): Note {
+fun createNote(
+        kind: NoteKind = NoteKind.Text,
+        title: String = "",
+        content: String = "",
+        /**
+         * 直接归入的文件夹（2026-12-26 用户：「如果要新建书签，正好在娱乐，
+         * 那书签就保存在娱乐而不是全部」）。
+         *
+         * 主页正在按某个文件夹筛选时新建，笔记就该落进那个文件夹 —— 否则新建完
+         * 它当场从列表里消失（因为当前的筛选条件看不到「无文件夹」的它），
+         * 用户会以为「怎么没建上」。`null` = 不归任何文件夹（＝「全部」那一档）。
+         */
+        folderId: String? = null,
+    ): Note {
         val now = System.currentTimeMillis()
         val note = Note(
             id = newId(),
             title = title,
             content = content,
             kind = kind,
+            folderId = folderId,
             todos = if (kind == NoteKind.Todo) listOf(TodoItem(id = newId())) else emptyList(),
             createdAt = now,
             updatedAt = now,
@@ -189,8 +567,28 @@ fun createNote(kind: NoteKind = NoteKind.Text, title: String = "", content: Stri
     /** 设为私密（归档）：归档后不在主页列表出现。 */
     fun setArchived(id: String?, archived: Boolean) = updateNote(id) { it.copy(archived = archived) }
 
-    /** 提醒时间（0 = 取消提醒）。 */
-    fun setReminder(id: String?, at: Long) = updateNote(id) { it.copy(reminderAt = at) }
+    /** 提醒时间（0 = 取消提醒）；[repeat] 见 [ReminderRepeat]。 */
+    fun setReminder(id: String?, at: Long, repeat: Int = ReminderRepeat.ONCE) =
+        updateNote(id) {
+            it.copy(
+                reminderAt = at,
+                // 取消提醒（at = 0）时顺手把重复方式也清掉，免得下次设置时还留着上一次的档
+                reminderRepeat = if (at > 0) ReminderRepeat.normalize(repeat) else ReminderRepeat.ONCE,
+            )
+        }
+
+    /**
+     * 重复提醒响过之后，把「下一次」写回这条笔记。
+     *
+     * ⚠️ 刻意**不走 [updateNote]**：那个方法会顺手把 `updatedAt` 改成现在 ——
+     * 而这是系统自己推进的时间，不是用户编辑。否则一条「每天」的提醒会把这篇笔记
+     * 天天顶到「最近修改」的最前面，列表排序、时间轴、分组全跟着乱。
+     */
+    fun advanceReminder(id: String?, at: Long) {
+        val target = findNote(id) ?: return
+        if (target.reminderAt == at) return
+        upsert(target.copy(reminderAt = at))
+    }
 
     // ---------- 图片附件 ----------
 
@@ -224,6 +622,39 @@ fun createNote(kind: NoteKind = NoteKind.Text, title: String = "", content: Stri
 
     fun addAudioToNote(noteId: String?, name: String) =
         updateNote(noteId) { it.copy(audios = it.audios + name, updatedAt = System.currentTimeMillis()) }
+
+    /**
+     * **整份替换图片列表**（给编辑器撤销用，2026-12-24）。
+     *
+     * 为什么需要：撤销快照原先只含「标题/正文/清单」—— 于是「插入图片」是撤不回来的
+     * （images 不在快照里），同一颗撤销按钮一半能撤一半不能撤。
+     * 这里连同**被撤掉的那些素材**一起清掉：撤销后没人再引用它，
+     * 文件留着只会在 files/xunji/images 里越攒越多。
+     *
+     * 用 [upsert] 而不是 updateNote：撤销是回到过去的状态，不该再动 updatedAt
+     * （否则每撤销一次就把这篇笔记顶到「最近修改」最前面）。
+     */
+    fun setImages(id: String?, images: List<String>) {
+        val target = findNote(id) ?: return
+        if (target.images == images) return
+        upsert(target.copy(images = images))
+        val removed = target.images - images.toSet()
+        removed.forEach { name ->
+            // 还有别的笔记在用它就别删（同一张图可以被多篇引用）
+            if (_notes.value.none { name in it.images }) store.deleteImage(name)
+        }
+    }
+
+    /** 整份替换录音列表（同上，给撤销用）。 */
+    fun setAudios(id: String?, audios: List<String>) {
+        val target = findNote(id) ?: return
+        if (target.audios == audios) return
+        upsert(target.copy(audios = audios))
+        val removed = target.audios - audios.toSet()
+        removed.forEach { name ->
+            if (_notes.value.none { name in it.audios }) store.deleteAudio(name)
+        }
+    }
 
     fun removeAudioFromNote(noteId: String?, name: String) {
         updateNote(noteId) { it.copy(audios = it.audios - name) }
@@ -261,8 +692,78 @@ fun createNote(kind: NoteKind = NoteKind.Text, title: String = "", content: Stri
 
     fun folderName(id: String?): String? = id?.let { fid -> _folders.value.firstOrNull { it.id == fid }?.name }
 
+    fun findFolder(id: String?): Folder? = id?.let { fid -> _folders.value.firstOrNull { it.id == fid } }
+
+    /** 某个文件夹**直接**装着的笔记数（不含子文件夹）。 */
     fun noteCountInFolder(folderId: String): Int =
         _notes.value.count { it.folderId == folderId && !it.isDeleted }
+
+    /** 某个文件夹**连同其所有子文件夹**里的笔记数（界面上显示这个更有意义）。 */
+    fun noteCountDeep(folderId: String): Int {
+        val ids = descendantsOf(folderId) + folderId
+        return _notes.value.count { it.folderId in ids && !it.isDeleted }
+    }
+
+    /** 某个文件夹及其所有后代的 id（不含自身）。深度优先、按显示顺序。 */
+    fun descendantsOf(folderId: String): List<String> {
+        val all = _folders.value
+        val out = ArrayList<String>()
+        fun walk(parent: String) {
+            all.filter { it.parentId == parent }.sortedBy { it.order }.forEach { child ->
+                out += child.id
+                walk(child.id)
+            }
+        }
+        walk(folderId)
+        return out
+    }
+
+    /** 某一层的子文件夹（parentId == null 时是顶层），按显示顺序。 */
+    fun childFolders(parentId: String?): List<Folder> =
+        _folders.value.filter { it.parentId == parentId }.sortedBy { it.order }
+
+    /** 顶层文件夹（主页那一排 chip 用），排除已隐藏。 */
+    fun topLevelFolders(): List<Folder> =
+        _folders.value.filter { it.parentId == null && !it.hidden }.sortedBy { it.order }
+
+    /**
+     * 文件夹的完整路径，如「工作 / 项目」。
+     *
+     * 界面上凡是把文件夹**平铺**成一列的地方（编辑器的「移动到」、备份导出等），
+     * 都要用路径而不是单名，否则同名的子文件夹根本分不清。
+     * 带环保护：数据万一被手改坏也不会死循环。
+     */
+    fun folderPath(id: String?, separator: String = " / "): String? {
+        val target = findFolder(id) ?: return null
+        val all = _folders.value
+        val parts = ArrayList<String>()
+        var cursor: Folder? = target
+        var guard = 0
+        while (cursor != null && guard < 64) {
+            parts.add(0, cursor.name)
+            cursor = cursor.parentId?.let { pid -> all.firstOrNull { it.id == pid } }
+            guard++
+        }
+        return parts.joinToString(separator)
+    }
+
+    /** 层级深度：顶层 = 0。 */
+    fun folderDepth(id: String?): Int {
+        val all = _folders.value
+        var cursor = findFolder(id)
+        var depth = 0
+        var guard = 0
+        while (cursor?.parentId != null && guard < 64) {
+            cursor = all.firstOrNull { it.id == cursor?.parentId }
+            depth++
+            guard++
+        }
+        return depth
+    }
+
+    /** [candidateId] 是不是 [ancestorId] 的后代（含自身）—— 移动文件夹时用来防环。 */
+    fun isFolderWithin(candidateId: String, ancestorId: String): Boolean =
+        candidateId == ancestorId || candidateId in descendantsOf(ancestorId)
 
     fun duplicate(id: String?): String? {
         val src = findNote(id) ?: return null
@@ -274,6 +775,13 @@ fun createNote(kind: NoteKind = NoteKind.Text, title: String = "", content: Stri
             createdAt = now,
             updatedAt = now,
             deletedAt = null,
+            // ⚠️ 副本**不继承提醒**（2026-12-24 顺手修）：提醒是挂在「那一条」上的闹钟，
+            //    原样复制会得到一个「谁也没给它排过闹钟」的时间 ——
+            //    直到下次打开 App 被 rescheduleAll 重新扫到才突然响，
+            //    表现就是「复制的笔记过一阵莫名弹提醒」（重复提醒下更是天天弹）。
+            //    界面上的「有没有提醒」靠 reminderAt > 0 判断，所以这里必须真的清掉。
+            reminderAt = 0L,
+            reminderRepeat = 0,
         )
         mutate { it + copy }
         return copy.id
@@ -440,48 +948,105 @@ fun createNote(kind: NoteKind = NoteKind.Text, title: String = "", content: Stri
 
     // ---------- 文件夹 ----------
 
-    fun createFolder(name: String): Folder {
-        val nextOrder = (_folders.value.maxOfOrNull { it.order } ?: -1) + 1
+    /**
+     * 新建文件夹。
+     *
+     * @param parentId 父文件夹；`null` = 建在顶层。`order` 只在**同一层内**排序，
+     *   所以这里取的是「同层最大值 + 1」——取全库最大值会让新文件夹排到很后面。
+     */
+    fun createFolder(name: String, parentId: String? = null): Folder {
+        val siblings = _folders.value.filter { it.parentId == parentId }
+        val nextOrder = (siblings.maxOfOrNull { it.order } ?: -1) + 1
         val folder = Folder(
             id = newId(),
             name = name,
             createdAt = System.currentTimeMillis(),
             order = nextOrder,
+            parentId = parentId,
         )
         mutateFolders { it + folder }
         return folder
     }
 
-    /** 主页标签栏用：按顺序排列、排除已隐藏的分类。 */
-    fun visibleFolders(): List<Folder> =
-        _folders.value.filter { !it.hidden }.sortedBy { it.order }
+    /** 主页标签栏用：顶层、未隐藏、按顺序。 */
+    fun visibleFolders(): List<Folder> = topLevelFolders()
 
-    /** 分类管理页用：全部，按顺序。 */
-    fun allFoldersOrdered(): List<Folder> = _folders.value.sortedBy { it.order }
+    /**
+     * 全库文件夹按**树的显示顺序**摊平（父在前、子紧跟其后）。
+     *
+     * 设置页统计、备份导出这类「要全部」的地方用它 —— 顺序和界面上看到的一致。
+     */
+    fun allFoldersOrdered(): List<Folder> {
+        val out = ArrayList<Folder>()
+        fun walk(parentId: String?) {
+            _folders.value.filter { it.parentId == parentId }.sortedBy { it.order }.forEach {
+                out += it
+                walk(it.id)
+            }
+        }
+        walk(null)
+        // 兜底：父文件夹已被删掉（数据被手改过）的孤儿也要出现在列表里，不能凭空消失
+        _folders.value.filterNot { it in out }.sortedBy { it.order }.forEach { out += it }
+        return out
+    }
 
     fun setFolderHidden(id: String, hidden: Boolean) = mutateFolders { list ->
         list.map { if (it.id == id) it.copy(hidden = hidden) else it }
     }
 
-    /** 把一个分类上移/下移 delta 位（主页拖动排序用）。 */
+    /** 把一个文件夹在**同层内**上移/下移 delta 位（主页拖动排序用）。 */
     fun moveFolder(id: String, delta: Int) {
-        val list = _folders.value.sortedBy { it.order }.toMutableList()
-        val index = list.indexOfFirst { it.id == id }
+        val target = _folders.value.firstOrNull { it.id == id } ?: return
+        val siblings = _folders.value.filter { it.parentId == target.parentId }
+            .sortedBy { it.order }.toMutableList()
+        val index = siblings.indexOfFirst { it.id == id }
         if (index < 0) return
-        val target = (index + delta).coerceIn(0, list.lastIndex)
-        if (target == index) return
-        val item = list.removeAt(index)
-        list.add(target, item)
-        mutateFolders { _ -> list.mapIndexed { i, folder -> folder.copy(order = i) } }
+        val to = (index + delta).coerceIn(0, siblings.lastIndex)
+        if (to == index) return
+        siblings.add(to, siblings.removeAt(index))
+        // 同层重排后写回各自的 order（其它层的文件夹原样保留）
+        val orderById = siblings.mapIndexed { i, folder -> folder.id to i }.toMap()
+        mutateFolders { list ->
+            list.map { if (orderById.containsKey(it.id)) it.copy(order = orderById.getValue(it.id)) else it }
+        }
+    }
+
+    /**
+     * 把文件夹挪到另一个文件夹下（[newParentId] 为 `null` = 挪到顶层）。
+     *
+     * 两道保护：① 不能挪进自己或自己的后代里（会成环，之后整棵树都遍历不出来）；
+     * ② 挪过去之后 `order` 取目标层末尾，免得和那边的兄弟抢同号。
+     *
+     * @return 是否真的挪了
+     */
+    fun moveFolderTo(id: String, newParentId: String?): Boolean {
+        val target = _folders.value.firstOrNull { it.id == id } ?: return false
+        if (newParentId != null && isFolderWithin(newParentId, id)) return false
+        if (target.parentId == newParentId) return false
+        val nextOrder = (_folders.value.filter { it.parentId == newParentId }
+            .maxOfOrNull { it.order } ?: -1) + 1
+        mutateFolders { list ->
+            list.map {
+                if (it.id == id) it.copy(parentId = newParentId, order = nextOrder) else it
+            }
+        }
+        return true
     }
 
     fun renameFolder(id: String, name: String) = mutateFolders { list ->
         list.map { if (it.id == id) it.copy(name = name) else it }
     }
 
+    /**
+     * 删除文件夹：**连同它的所有子文件夹**一起删。
+     *
+     * 里面的笔记不会被删，只是取消分组（和从前单层时的口径一致）——
+     * 删一个文件夹顺手删掉用户几十条笔记是不可接受的。
+     */
     fun deleteFolder(id: String) {
-        mutateFolders { list -> list.filterNot { it.id == id } }
-        mutate { list -> list.map { if (it.folderId == id) it.copy(folderId = null) else it } }
+        val doomed = (descendantsOf(id) + id).toSet()
+        mutateFolders { list -> list.filterNot { it.id in doomed } }
+        mutate { list -> list.map { if (it.folderId in doomed) it.copy(folderId = null) else it } }
     }
 
     // ---------- 设置 ----------
@@ -531,8 +1096,16 @@ fun createNote(kind: NoteKind = NoteKind.Text, title: String = "", content: Stri
 
     fun importFromJson(text: String): NoteBackupFile = store.importJson(text)
 
-    /** 备份用的设置文本。 */
-    fun exportSettingsJson(): String = store.exportSettingsJson(_settings.value)
+    /**
+     * 备份用的设置文本。
+     *
+     * ⚠️ **备份密码不进备份包**（2026-12-24）：它是「锁」的钥匙，不该跟着包走 ——
+     *    尤其是「加密关了但包里还留着旧密码」这种情况：包是明文传上去的，
+     *    等于把旧密码贴在锁旁边（用它还能解开以前那些加密包）。
+     *    代价是换机恢复后要重新填一次密码 —— 这是应该的。
+     */
+    fun exportSettingsJson(): String =
+        store.exportSettingsJson(_settings.value.copy(backupPassphrase = ""))
 
     /**
      * 恢复设置。
@@ -548,6 +1121,10 @@ fun createNote(kind: NoteKind = NoteKind.Text, title: String = "", content: Stri
                 webdavServer = _settings.value.webdavServer,
                 webdavUser = _settings.value.webdavUser,
                 webdavPassword = _settings.value.webdavPassword,
+                // 备份密码同上：恢复包里本来就没带它，这里明确保留本机现有的，
+                // 免得「恢复一次设置」就把自己的加密密码清空、之后连备用份都加密不出来。
+                backupEncrypt = _settings.value.backupEncrypt,
+                backupPassphrase = _settings.value.backupPassphrase,
                 lastBackupAt = _settings.value.lastBackupAt,
                 lastBackupResult = _settings.value.lastBackupResult,
                 lastRestoreAt = _settings.value.lastRestoreAt,

@@ -95,6 +95,7 @@ fun CloudBackupScreen(
 
     // 应用密码是否明文显示（默认遮住）
     var showPassword by remember { mutableStateOf(false) }
+    var showBackupPassword by remember { mutableStateOf(false) }
 
     // 从本地文件恢复：选一份导出的备份 JSON，合并进当前数据（已有 id 的不会被覆盖）
     val pickLocalBackup = rememberLauncherForActivityResult(
@@ -114,7 +115,11 @@ fun CloudBackupScreen(
                     context.contentResolver.openInputStream(uri)?.use { input ->
                         tmp.outputStream().use { out -> input.copyTo(out) }
                     }
-                    val text = backup.restoreFromFile(tmp, overwrite = false)
+                    val text = backup.restoreFromFile(
+                        tmp,
+                        overwrite = false,
+                        passphrase = settings.backupPassphrase,
+                    )
                     runCatching { tmp.delete() }
                     text
                 }.getOrElse { "恢复失败：${it.message ?: it.javaClass.simpleName}" }
@@ -130,6 +135,7 @@ fun CloudBackupScreen(
     var testResult by remember { mutableStateOf("") }
     var testing by remember { mutableStateOf(false) }
     var backing by remember { mutableStateOf(false) }
+    var exporting by remember { mutableStateOf(false) }
     var backups by remember { mutableStateOf<List<RemoteFile>>(emptyList()) }
     var loadingList by remember { mutableStateOf(false) }
     var restoreTarget by remember { mutableStateOf<RemoteFile?>(null) }
@@ -314,10 +320,88 @@ fun CloudBackupScreen(
                     title = "设置",
                     summary = smallHint(settings, "外观、底栏、图标等设置"),
                 )
+
+                // —— 备份加密（2026-12-24）——
+                // 不明文上传：以前的 zip 里是 notes.json / settings.json，谁拿到都能直接读。
+                SwitchPreference(
+                    checked = settings.backupEncrypt,
+                    onCheckedChange = { repo.updateSettings { s -> s.copy(backupEncrypt = it) } },
+                    title = "备份加密",
+                    summary = if (settings.backupEncrypt) {
+                        // 这是「状态」不是「说明」——开着的时候必须看得见，不受小字开关管
+                        if (settings.backupPassphrase.isBlank()) "还没设密码，备份会中止" else "上传的是加密包（.zip.enc）"
+                    } else {
+                        smallHint(settings, "上传前用密码加密，云端看不到内容")
+                    },
+                )
+                if (settings.backupEncrypt) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        TextField(
+                            value = settings.backupPassphrase,
+                            onValueChange = { v -> repo.updateSettings { it.copy(backupPassphrase = v) } },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = "备份密码",
+                            visualTransformation = if (showBackupPassword) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { showBackupPassword = !showBackupPassword },
+                                    backgroundColor = Color.Transparent,
+                                    minWidth = 40.dp,
+                                    minHeight = 40.dp,
+                                ) {
+                                    Icon(
+                                        imageVector = if (showBackupPassword) {
+                                            MiuixIcons.Symbol.Show.toImageVector()
+                                        } else {
+                                            MiuixIcons.Symbol.Hide.toImageVector()
+                                        },
+                                        contentDescription = if (showBackupPassword) "隐藏密码" else "显示密码",
+                                        modifier = Modifier.size(20.dp),
+                                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    )
+                                }
+                            },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        // ⚠️ 这句必须说清楚：没有任何找回途径，忘了就真的解不开。
+                        Text(
+                            text = "密码只存在本机，**忘了就解不回来**（没有找回入口）；" +
+                                "恢复备份时要填同一串密码。",
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.error,
+                        )
+                    }
+                }
             }
 
             SmallTitle("备份")
             SettingsCard {
+                BasicComponent(
+                    title = if (exporting) "正在导出…" else "导出备份到本机",
+                    summary = smallHint(settings, "把完整备份包存到 Download/xunji-backup/，不上云也能留档"),
+                    startAction = {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.Download.toImageVector(),
+                            contentDescription = null,
+                            modifier = Modifier.padding(end = 12.dp),
+                        )
+                    },
+                    onClick = {
+                        if (!exporting) {
+                            exporting = true
+                            scope.launch {
+                                val result = backup.exportBackupToDownloads(settings)
+                                exporting = false
+                                showSnackbar(result)
+                            }
+                        }
+                    },
+                )
                 BasicComponent(
                     title = if (backing) "正在备份…" else "立即备份到坚果云",
                     summary = if (settings.lastBackupAt > 0) settings.lastBackupResult else smallHint(settings, "按上方选择打包"),

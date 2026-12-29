@@ -10,6 +10,24 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- 开机后重排笔记提醒与自动备份：
+         AlarmManager 的闹钟不跨重启，没这条权限的话「设了提醒 → 手机重启过 → 到点没动静」 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 锁屏提醒：到点要让提醒**点亮屏幕并盖在锁屏上**（用户：「锁屏了应该能显示提醒」）。
+         Android 14 起该权限默认只授予闹钟/通话类应用，普通应用需要用户在系统设置里允许；
+         拿不到时我们退化成「高优先级通知」，仍然会亮屏提醒，只是不铺满全屏。 -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+
+    <!-- ⚠️ 必须在清单里声明「要看得到文字转语音服务」（2026-12-21 修「明明有语音引擎却说没有」）：
+         Android 11（API 30）起有**包可见性**限制，不声明这个的话
+         TextToSpeech.getDefaultEngine() / getEngines() 一律返回 null / 空列表，
+         于是应用会误判「本机没有语音引擎」——而系统设置里明明列着「系统语音引擎」。
+         action 必须是 android.intent.action.TTS_SERVICE。 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <application
         android:name=".XunjiApplication"
@@ -164,6 +182,26 @@
         <receiver
             android:name=".util.ReminderReceiver"
             android:exported="false" />
+        <!-- 锁屏提醒界面：由通知的 fullScreenIntent 拉起（exported=false，只有自己能开） -->
+        <activity
+            android:name=".ReminderActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Xunji"
+            android:turnScreenOn="true" />
+        <!-- 开机 / 应用更新后重排提醒与自动备份（导出是必须的：系统要能发这个广播） -->
+        <receiver
+            android:name=".util.BootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <receiver
             android:name=".util.AutoBackupReceiver"
             android:exported="false" />

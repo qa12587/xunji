@@ -170,6 +170,31 @@ class MainActivity : FragmentActivity() {
                     "探测完成：玻璃=${GlassSafety.glassOk}｜渐进=${GlassSafety.progressiveOk}" +
                         "｜透镜=${GlassSafety.lensOk}｜COUI=${GlassSafety.couiOk}",
                 )
+                // —— 安全模式自愈（必须在 markBooted **之前**做，理由见下）——
+                // 安全模式只该挡「紧跟着的那一次启动」。它这次能完整跑到这里（首帧 + 探测
+                // 那段已过），说明机器并不是真扛不住 —— 那就当场把沉浸还回来，
+                // 而不是让用户自己去外观页点一次（他根本不知道入口在哪）。
+                // 额度（[StartupGuard.autoRestoreAllowed]）：探测真把进程整死过 2 次就停手，
+                // 保持纯色、只留外观页那个手动入口，免得一台真坏的机器反复崩。
+                if (GlassSafety.safeMode) {
+                    if (StartupGuard.autoRestoreAllowed(this@MainActivity)) {
+                        AppLog.info("材质", "安全模式自愈：重新开启材质并探测")
+                        // ⚠️ 自愈也要重新探测 —— 先把「探测中」标记**重新握上**：
+                        //    万一这台机器是真扛不住（AGSL 在原生层 abort，try/catch 拦不住），
+                        //    这次死亡必须被算进自愈额度里；否则每次启动都会再试一次，
+                        //    变成「反复崩」而不是「试两次就收手」。
+                        StartupGuard.markProbing(this@MainActivity)
+                        GlassSafety.retryProbe("安全模式自愈")
+                    } else {
+                        AppLog.warn(
+                            "材质",
+                            "安全模式自愈额度已用完（探测连着把进程整死过），" +
+                                "保持纯色；要恢复去「外观与主题 → 应用材质效果」手动选一次",
+                        )
+                    }
+                }
+                // 自愈那次探测也活过来了，才算「本次启动完整」—— 于是摘掉所有标记、
+                // 清零连续失败计数（下次启动不会再进安全模式）。
                 StartupGuard.markBooted(this@MainActivity)
                 AppLog.debug("材质", "启动标记已清除（本次启动完整）")
                 // 首帧已经出来了：上次那次启动异常的报告现在才写（不会再卡住启动）
@@ -177,4 +202,9 @@ class MainActivity : FragmentActivity() {
             }
         }
     }
+
+    override fun onDestroy() {
+        super.onDestroy()
+    }
+
 }
