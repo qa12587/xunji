@@ -68,6 +68,7 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
@@ -504,76 +505,107 @@ private fun LiquidBar(
             tabsRow()
         }
 
-        // 选中滑块：跟手滑动 + 松手弹到位；位置也可跟页面分页器的连续进度
+        LiquidSlider(
+            liveTabFraction = liveTabFraction,
+            damping = damping,
+            bounce = bounce,
+            selectedTint = selectedTint,
+            dark = dark,
+            density = density,
+            sliderBackdrop = sliderBackdrop,
+            lensKey = lensKey,
+            itemsCount = items.size,
+            sliderHeight = sliderHeight,
+        )
+    }
+}
+
+/**
+ * 选中滑块：跟手滑动 + 松手弹到位；位置跟页面分页器的连续进度。
+ *
+ * ⚠️ 位置**必须在组合期读出来**（[fraction] 在这里就算好），不能只写在 graphicsLayer 的
+ * lambda 里：那段 lambda 是绘制期跑的，它读到的状态变化未必能把这一层重新失效，
+ * 结果就是用户 2026-12-29 录屏里那一幕 —— 页面已经切过去了、底栏高亮还杵在旧标签上，
+ * 要等下一次因为别的原因（选中项变了）重组才「啪」地跳过去。
+ * 组合期读 = 分页器每帧一变就重组这一小块，位置稳稳跟手跟页。
+ */
+@Composable
+private fun LiquidSlider(
+    liveTabFraction: (() -> Float)?,
+    damping: DampedDragAnimation,
+    bounce: Boolean,
+    selectedTint: Color,
+    dark: Boolean,
+    density: Float,
+    sliderBackdrop: GlassBackdrop,
+    lensKey: String,
+    itemsCount: Int,
+    sliderHeight: Dp,
+) {
+    // 手指按在滑块上时跟手；否则跟分页器的连续进度（滑页面时滑块同步走）
+    val pressed = damping.pressProgress > 0.001f
+    val fraction = if (pressed) damping.value else liveTabFraction?.invoke() ?: damping.value
+    Box(
+        modifier = Modifier
+            .graphicsLayer {
+                translationX = fraction * size.width
+                if (bounce) {
+                    // 按下去微微放大（松手弹回）+ 拖得越快横向拉得越长（果冻拉伸）
+                    scaleX = damping.scaleX
+                    scaleY = damping.scaleY
+                    val velocity = damping.velocity / 10f
+                    scaleX /= 1f - (velocity * 0.75f).coerceIn(-0.2f, 0.2f)
+                    scaleY *= 1f - (velocity * 0.25f).coerceIn(-0.2f, 0.2f)
+                } else {
+                    // 关掉回弹：滑块只平移，尺寸始终不变
+                    scaleX = 1f
+                    scaleY = 1f
+                }
+            }
+            .then(damping.modifier)
+            .height(sliderHeight)
+            .fillMaxWidth(1f / itemsCount.coerceAtLeast(1)),
+    ) {
         Box(
             modifier = Modifier
-                .graphicsLayer {
-                    // 手指按在滑块上时跟手；否则跟分页器的连续进度（滑页面时滑块同步走）。
-                    // 两者都在绘制期读，分页每帧变化只失效这一层的绘制，不触发重组。
-                    val pressed = damping.pressProgress > 0.001f
-                    val fraction = when {
-                        pressed -> damping.value
-                        else -> liveTabFraction?.invoke() ?: damping.value
-                    }
-                    translationX = fraction * size.width
-                    if (bounce) {
-                        // 按下去微微放大（松手弹回）+ 拖得越快横向拉得越长（果冻拉伸）
-                        scaleX = damping.scaleX
-                        scaleY = damping.scaleY
-                        val velocity = damping.velocity / 10f
-                        scaleX /= 1f - (velocity * 0.75f).coerceIn(-0.2f, 0.2f)
-                        scaleY *= 1f - (velocity * 0.25f).coerceIn(-0.2f, 0.2f)
-                    } else {
-                        // 关掉回弹：滑块只平移，尺寸始终不变
-                        scaleX = 1f
-                        scaleY = 1f
-                    }
-                }
-                .then(damping.modifier)
-                .height(sliderHeight)
-                .fillMaxWidth(1f / items.size.coerceAtLeast(1)),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 4.dp)
-                    .clip(ContinuousCapsule())
-                    // 滑块要「隔着玻璃看标签」：采的就是底栏那份录制层 + 页面层
-                    .drawBackdrop(
-                        backdrop = sliderBackdrop,
-                        shape = { ContinuousCapsule() },
-                        // 原版按压时会浮出一圈阴影；全项目不要投影，这里保持关掉
-                        shadow = null,
-                        effects = guardedEffects("液态滑块透镜") {
-                            val progress = damping.pressProgress
-                            // 透镜探测不过就只留跟手滑块，不加折射
-                            if (GlassSafety.lensCapable()) {
-                                xunjiLiquidLens(
-                                    key = lensKey,
-                                    heightPx = 10f * density * progress,
-                                    amountPx = 14f * density * progress,
-                                    dispersion = progress,
-                                )
-                            }
-                        },
-                        onDrawSurface = {
-                            val progress = damping.pressProgress
-                            // 静止时就是那颗主题色选中胶囊；按下去让位给透镜折射
-                            drawRect(
-                                selectedTint.copy(alpha = 0.16f),
-                                alpha = 1f - progress,
+                .fillMaxSize()
+                .padding(horizontal = 4.dp)
+                .clip(ContinuousCapsule())
+                // 滑块要「隔着玻璃看标签」：采的就是底栏那份录制层 + 页面层
+                .drawBackdrop(
+                    backdrop = sliderBackdrop,
+                    shape = { ContinuousCapsule() },
+                    // 原版按压时会浮出一圈阴影；全项目不要投影，这里保持关掉
+                    shadow = null,
+                    effects = guardedEffects("液态滑块透镜") {
+                        val progress = damping.pressProgress
+                        // 透镜探测不过就只留跟手滑块，不加折射
+                        if (GlassSafety.lensCapable()) {
+                            xunjiLiquidLens(
+                                key = lensKey,
+                                heightPx = 10f * density * progress,
+                                amountPx = 14f * density * progress,
+                                dispersion = progress,
                             )
-                            drawRect(Color.Black.copy(alpha = 0.03f * progress))
-                        },
-                    )
-                    .sliderBorder(
-                        width = 1.2.dp,
-                        color = if (dark) Color.Gray else Color.White,
-                        progress = { damping.pressProgress },
-                        shape = ContinuousCapsule(),
-                    ),
-            )
-        }
+                        }
+                    },
+                    onDrawSurface = {
+                        val progress = damping.pressProgress
+                        // 静止时就是那颗主题色选中胶囊；按下去让位给透镜折射
+                        drawRect(
+                            selectedTint.copy(alpha = 0.16f),
+                            alpha = 1f - progress,
+                        )
+                        drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                    },
+                )
+                .sliderBorder(
+                    width = 1.2.dp,
+                    color = if (dark) Color.Gray else Color.White,
+                    progress = { damping.pressProgress },
+                    shape = ContinuousCapsule(),
+                ),
+        )
     }
 }
 

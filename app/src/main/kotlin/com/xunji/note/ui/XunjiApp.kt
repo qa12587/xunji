@@ -22,7 +22,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,6 +84,7 @@ import com.xunji.note.ui.tags.TagsManageScreen
 import com.xunji.note.ui.tags.TagsScreen
 import com.xunji.note.ui.theme.XunjiTheme
 import com.xunji.note.ui.trash.TrashScreen
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
@@ -213,10 +213,32 @@ fun XunjiApp() {
         // 给绘制期的重录判据用：绘制期不能直接读 backStack
         val currentRouteState = rememberUpdatedState(current)
         val shownBarItems = visibleBarItems(settings.navBarOrder, settings.navBarHidden)
-        // 液态档底栏的滑块位置：分页器的连续进度（已换算成「可见标签」序号），供滑块跟手跟页
-        val tabFraction = remember { mutableFloatStateOf(0f) }
         val barIndexOfTab = remember(shownBarItems) {
             tabRoutes.map { route -> shownBarItems.indexOfFirst { it.route::class == route::class } }
+        }
+        // 底栏那几页放在横向分页器上。**故意建在这里、不在下面那个分支里**：
+        // 底栏的液态滑块要读它的连续进度，而底栏画在分支外面。
+        val pagerState = rememberPagerState(
+            initialPage = tabRouteIndex(current).coerceAtLeast(0),
+        ) { tabRoutes.size }
+        // 液态档底栏滑块的位置：**直接读**分页器的连续进度（换算成「可见标签」序号）。
+        //
+        // ⚠️ 这里不再用「snapshotFlow 抄进一个 state」的写法（2026-12-29 改）：
+        // 抄一份就意味着滑块要等下一次快照应用才动，比页面晚一帧；切页那几帧本来就
+        // 在组合新页面 + 重录采样层（常常一帧几百毫秒），晚一帧就是肉眼可见的
+        // 「页面已经切过去了、底栏高亮还杵在旧标签上」（用户录屏里的现象）。
+        // 直接读 = 和页面同源同帧；读数放在组合期（见 XunjiBottomBar.LiquidSlider）。
+        val liveTabFraction: () -> Float = {
+            val page = pagerState.currentPage.coerceIn(0, tabRoutes.lastIndex)
+            val shift = pagerState.currentPageOffsetFraction.coerceIn(-1f, 1f)
+            val from = barIndexOfTab[page].toFloat()
+            val to = barIndexOfTab[(page + 1).coerceAtMost(tabRoutes.lastIndex)].toFloat()
+            when {
+                from < 0f && to < 0f -> 0f
+                from < 0f -> to
+                to < 0f -> from
+                else -> from + (to - from) * shift
+            }
         }
 
         val haptics = rememberXunjiHaptics(settings.hapticEnabled)
@@ -453,11 +475,9 @@ fun XunjiApp() {
             ) { _ ->
             Box(modifier = Modifier.fillMaxSize()) {
                 if (isTabRoute(current)) {
-                    // 底栏四个页面放在横向 Pager 上：手指左右滑就换页，
+                    // 底栏那几页放在横向 Pager 上：手指左右滑就换页，
                     // 底栏点击与滑动两边互相同步（滑动结束才 replace 路由，避免打架）
-                    val pagerState = rememberPagerState(
-                        initialPage = tabRouteIndex(current).coerceAtLeast(0),
-                    ) { tabRoutes.size }
+                    // （pagerState 在函数上面创建：底栏滑块要读它的连续进度）
                     // 把"正在分页滑动"暴露给上面的 CompositionLocal（供模糊冻结）
                     LaunchedEffect(pagerState) {
                         snapshotFlow { pagerState.isScrollInProgress }
@@ -466,32 +486,31 @@ fun XunjiApp() {
                                 if (scrolled) blurFrozen.value = true
                             }
                     }
-                    // 把分页器的连续位置换算成「可见标签」序号，喂给液态档滑块
-                    LaunchedEffect(pagerState, barIndexOfTab) {
-                        snapshotFlow {
-                            pagerState.currentPage to pagerState.currentPageOffsetFraction
-                        }.collect { (page, offset) ->
-                            val index = page.coerceIn(0, tabRoutes.lastIndex)
-                            val from = barIndexOfTab[index].toFloat()
-                            val to = barIndexOfTab[(index + 1).coerceAtMost(tabRoutes.lastIndex)].toFloat()
-                            val shift = offset.coerceIn(-1f, 1f)
-                            tabFraction.value = when {
-                                from < 0f && to < 0f -> tabFraction.value
-                                from < 0f -> to
-                                to < 0f -> from
-                                else -> from + (to - from) * shift
-                            }
-                        }
-                    }
                     LaunchedEffect(current) {
                         val idx = tabRouteIndex(current)
                         // 瞬时切页（不要 animateScrollToPage）：动画会滚过中间几页，
                         // 每页都要组合 + 逐帧绘制（都带模糊背景/顶栏模糊带）→ 卡顿。手指滑不受影响。
-pagerState.scrollToPage(idx)
+                        //
+                        // 用 scrollToPage（挂起，会**强制重排**分页器）——
+                        // 不要用 requestScrollToPage：它只改状态、不保证这一帧重排，
+                        // 实测会出现「底栏已经高亮新页了、页面还停在旧页」好几秒（2026-12-29 录屏）。
+                        // 这里是兜底：分享 / 快捷方式 / 返回键 / 下拉入口换的路由。
+                        if (pagerState.currentPage != idx) pagerState.scrollToPage(idx)
                     }
+                    // 分页器 → 路由：手指滑到哪一页，底栏（路由）就切到哪一页。
+                    //
+                    // ⚠️ 两个坑（2026-12-29 录屏定案）：
+                    //  1) 以前读 settledPage：它要等分页器**完全停下**才更新 → 切页那一下底栏总慢半拍；
+                    //     而且这个 LaunchedEffect 的 key 只有 pagerState、永远不会重启，
+                    //     里面捕获的 current 是**第一次组合时的旧路由** ——
+                    //     于是「滑回笔记」时 page==0 跟旧值相等 → 根本不切，底栏一直停在上一页，
+                    //     直到用户点别处才恢复（录屏里那段「页面是笔记、底栏亮着待办」就是这个）。
+                    //  2) 现在改读 currentPage（拖动过中点就变），路由用 rememberUpdatedState 取，
+                    //     两边永远同一帧、也不会拿到旧值。
                     LaunchedEffect(pagerState) {
-                        snapshotFlow { pagerState.settledPage }.collect { page ->
-                            if (page != tabRouteIndex(current)) switchTab(tabRoutes[page])
+                        snapshotFlow { pagerState.currentPage }.collect { page ->
+                            val route = tabRoutes.getOrNull(page) ?: return@collect
+                            if (route::class != currentRouteState.value::class) switchTab(route)
                         }
                     }
                     HorizontalPager(
@@ -589,11 +608,23 @@ pagerState.scrollToPage(idx)
                             floating = settings.navBarFloating,
                             material = settings.appMaterial,
                             backdrop = backdrop,
-                            liveTabFraction = { tabFraction.value },
+                            liveTabFraction = liveTabFraction,
                             sliderBounce = settings.liquidSliderBounce,
                             order = settings.navBarOrder,
                             hidden = settings.navBarHidden,
-                            onSelect = { switchTab(it) },
+                            onSelect = { route ->
+                                switchTab(route)
+                                // 点底栏：**同一帧**把分页器挪过去，路由 / 页面 / 高亮一起走。
+                                // scrollToPage（挂起、强制重排）而不是 requestScrollToPage：
+                                // 后者只改分页器状态、不保证这一帧重排，实测会「高亮到了、页面没到」。
+                                // UNDISPATCHED：不等一个协程帧，snap 当场执行。
+                                val idx = tabRouteIndex(route)
+                                if (idx >= 0 && pagerState.currentPage != idx) {
+                                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                        pagerState.scrollToPage(idx)
+                                    }
+                                }
+                            },
                         )
                     }
                 }
